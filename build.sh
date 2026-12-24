@@ -43,6 +43,7 @@ fi
 # go into Resources, where SwiftUI, App Intents and Shortcuts look them up in the main bundle; EbbCore's
 # resource bundle is copied whole, since that's where Bundle.module looks for it.
 cp -R Sources/Ebb/Resources/*.lproj "$stage/Contents/Resources/"
+cp Sources/Ebb/Resources/ProviderLogo-*.png "$stage/Contents/Resources/"
 ditto "$bin_path/Ebb_EbbCore.bundle" "$stage/Contents/Resources/Ebb_EbbCore.bundle"
 # Shortcuts and Spotlight find the App Intents through metadata Xcode extracts at build time;
 # SwiftPM doesn't, so run the same extractor on the compiler's constant values.

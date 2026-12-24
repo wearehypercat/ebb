@@ -29,6 +29,7 @@ private func expectClose(_ value: Double?, _ expected: Double, sourceLocation: S
     @Test func cachedReadingsDecodeWithMicrosecondTimestamps() throws {
         let limits = try fixture("max-weekly-critical")
         #expect(limits.map(\.kind) == [.session, .weeklyAll, .weeklyScoped])
+        #expect(limits.map(\.isFableWeekly) == [false, false, true])
         #expect(limits[1].usedPercent == 95)
         let sessionReset = try #require(limits[0].resetsAt)
         #expect(Int(sessionReset.timeIntervalSince1970) == Int(UsageLimit.parseTimestamp("2026-10-26T23:09:59+00:00")!.timeIntervalSince1970))
@@ -38,6 +39,9 @@ private func expectClose(_ value: Double?, _ expected: Double, sourceLocation: S
         let limits = [
             UsageLimit(kind: .session, usedPercent: 11, resetsAt: Date(timeIntervalSince1970: 1_793_056_200)),
             UsageLimit(kind: .weeklyAll, usedPercent: 95.5, resetsAt: Date(timeIntervalSince1970: 1_793_149_200)),
+            UsageLimit(kind: .weeklyScoped, usedPercent: 70, resetsAt: Date(timeIntervalSince1970: 1_793_149_200), scopedModel: "Fable"),
+            UsageLimit(kind: .weeklyScoped, usedPercent: 20, resetsAt: nil, scopedModel: "Opus"),
+            UsageLimit(kind: .weeklyScoped, usedPercent: 10, resetsAt: nil),
         ]
         #expect(try UsageLimit.decodeList(from: UsageLimit.encodeList(limits)) == limits)
     }

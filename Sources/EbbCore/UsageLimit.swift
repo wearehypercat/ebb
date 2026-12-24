@@ -23,11 +23,17 @@ public struct UsageLimit: Sendable, Equatable {
     public var kind: Kind
     public var usedPercent: Double
     public var resetsAt: Date?
+    public var scopedModel: String?
 
-    public init(kind: Kind, usedPercent: Double, resetsAt: Date?) {
+    public init(kind: Kind, usedPercent: Double, resetsAt: Date?, scopedModel: String? = nil) {
         self.kind = kind
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
+        self.scopedModel = scopedModel
+    }
+
+    public var isFableWeekly: Bool {
+        kind == .weeklyScoped && scopedModel?.caseInsensitiveCompare("Fable") == .orderedSame
     }
 
     /// Decodes the `limits` array, which is also the format of the cache files.
@@ -43,7 +49,7 @@ public struct UsageLimit: Sendable, Equatable {
                 "group": limit.kind == .session ? "session" : "weekly",
                 "percent": limit.usedPercent,
                 "resets_at": limit.resetsAt.map { $0.formatted(.iso8601) } ?? NSNull(),
-                "scope": NSNull(),
+                "scope": limit.scopedModel.map { ["model": ["display_name": $0]] } as Any? ?? NSNull(),
             ]
         }
         return (try? JSONSerialization.data(withJSONObject: objects, options: [.sortedKeys])) ?? Data("[]".utf8)
@@ -58,8 +64,20 @@ public struct UsageLimit: Sendable, Equatable {
 
 extension UsageLimit: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case kind, percent
+        case kind, percent, scope
         case resetsAt = "resets_at"
+    }
+
+    private struct Scope: Decodable {
+        struct Model: Decodable {
+            let displayName: String?
+
+            enum CodingKeys: String, CodingKey {
+                case displayName = "display_name"
+            }
+        }
+
+        let model: Model?
     }
 
     public init(from decoder: any Decoder) throws {
@@ -72,6 +90,7 @@ extension UsageLimit: Decodable {
         }
         usedPercent = try container.decodeIfPresent(Double.self, forKey: .percent) ?? 0
         resetsAt = try container.decodeIfPresent(String.self, forKey: .resetsAt).flatMap(Self.parseTimestamp)
+        scopedModel = (try? container.decode(Scope.self, forKey: .scope))?.model?.displayName
     }
 
     /// The API sends `2026-10-27T00:09:59.819373+00:00`, and sometimes no fraction at all.

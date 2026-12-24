@@ -22,8 +22,10 @@ struct AccountDetail: Identifiable, Equatable {
     let plan: Plan?
     let status: Status
     var sessionFree: Double?
+    var sessionResetsAt: Date?
     /// `nil` when the plan has no weekly cap, or there's no reading.
     var weeklyFree: Double?
+    var weeklyResetsAt: Date?
     /// Percent of new threads the proxy routes here.
     var share: Double?
     var readAt: Date?
@@ -35,14 +37,28 @@ struct AccountDetail: Identifiable, Equatable {
     var planTitle: String?
     /// The proxy's message for a login it holds back.
     var healthMessage: String?
+    var proxyHealth: AccountHealth.State?
     /// Paid usage past the plan's limits, shown on hover only.
     var extraUsage: ExtraUsage?
     /// The proxy holds it in cooldown though a fresh reading shows quota.
     var isStuckInCooldown = false
     /// The proxy's key for the login, for its `reset-quota` call.
     var authIndex: String?
+    /// The account's Fable cap from the usage API.
+    var manualReading: DatedLimits?
+    var fableWeekly: UsageLimit?
+    var isWaitingForFable = false
 
-    var id: String { provider == ClaudeProvider().proxyName ? email : "\(provider)/\(fileName ?? email)" }
+    var showsFableWeekly: Bool { fableWeekly != nil || isWaitingForFable }
+
+    var id: String { "\(provider)/\(fileName ?? email)" }
+
+    static func orderedForDisplay(_ accounts: [Self]) -> [Self] {
+        accounts.sorted {
+            let comparison = $0.label.localizedStandardCompare($1.label)
+            return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
+        }
+    }
 
     /// Read recently, and the plan has no general weekly cap (Team plans).
     var hasNoWeeklyCap: Bool {

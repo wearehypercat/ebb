@@ -1,6 +1,76 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Week resets %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semana renova %@"
+          }
+        }
+      }
+    },
+    "Fable resets %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fable renova %@"
+          }
+        }
+      }
+    },
+    "On hold" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em espera"
+          }
+        }
+      }
+    },
+    "No manual resets" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma redefinição manual"
+          }
+        }
+      }
+    },
+    "Manual resets need refresh" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize as redefinições manuais"
+          }
+        }
+      }
+    },
+    "Manual resets unavailable" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinições manuais indisponíveis"
+          }
+        }
+      }
+    },
+    "Available" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponível"
+          }
+        }
+      }
+    },
     "%@ Five wrong keys lock this Mac out for 30 minutes." : {
       "localizations" : {
         "pt-BR" : {
@@ -89,6 +159,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "há %lld s"
+          }
+        }
+      }
+    },
+    "%lld%% left" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%% restante"
           }
         }
       }
@@ -182,6 +262,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Endereço"
+          }
+        }
+      }
+    },
+    "All accounts" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as contas"
           }
         }
       }
@@ -583,6 +673,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Digite a chave de gestão"
+          }
+        }
+      }
+    },
+    "Fable weekly" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fable semanal"
           }
         }
       }
@@ -1171,6 +1271,16 @@
         }
       }
     },
+    "Operational" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Operacional"
+          }
+        }
+      }
+    },
     "Other ways to install" : {
       "localizations" : {
         "pt-BR" : {
@@ -1271,6 +1381,16 @@
         }
       }
     },
+    "Pool usage" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uso dos provedores"
+          }
+        }
+      }
+    },
     "Prints the pools in Terminal and in Claude Code's status line, from numbers Ebb already has. Installs into /usr/local/bin if you can write to it, otherwise ~/.local/bin, so no admin password is needed." : {
       "localizations" : {
         "pt-BR" : {
@@ -1331,6 +1451,16 @@
         }
       }
     },
+    "Quota left" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cota restante"
+          }
+        }
+      }
+    },
     "Refresh" : {
       "localizations" : {
         "pt-BR" : {
@@ -1381,12 +1511,42 @@
         }
       }
     },
+    "Reset time unavailable" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Horário indisponível"
+          }
+        }
+      }
+    },
+    "Resets %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renova %@"
+          }
+        }
+      }
+    },
     "Restore Defaults" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restaurar Padrões"
+          }
+        }
+      }
+    },
+    "Retired" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativada pelo Ebb"
           }
         }
       }
@@ -1408,6 +1568,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nova tentativa %@"
+          }
+        }
+      }
+    },
+    "Route" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rota"
           }
         }
       }
@@ -1469,6 +1639,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Parcela das novas conversas que o proxy envia a cada conta"
+          }
+        }
+      }
+    },
+    "Share of new threads within %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parcela das novas conversas em %@"
           }
         }
       }
@@ -1800,6 +1980,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Versão"
+          }
+        }
+      }
+    },
+    "Waiting for updated usage" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando atualização"
           }
         }
       }

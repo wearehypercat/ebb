@@ -1,8 +1,7 @@
 import EbbCore
 import SwiftUI
 
-/// The window under the menu bar item: the 5-hour and weekly windows side by side,
-/// each with what comes back, and the accounts behind them on request.
+/// The menu bar panel shows each provider's totals and one list of its connected accounts.
 struct PoolPanel: View {
     let store: PoolStore
     let connection: ProxyConnection
@@ -10,33 +9,25 @@ struct PoolPanel: View {
     @State private var showsAccounts: Bool
     /// The setup steps to draw instead of working them out: `--snapshot` only.
     private let fixedSetup: ProxySetup?
-    @AppStorage(ProviderDisplay.panelProviderKey) private var panelChoice = ""
-    @AppStorage(ProviderDisplay.menuBarProviderKey) private var menuBarChoice = ""
     @AppStorage(ProxySetupView.skippedKey) private var skippedSetup = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openSettings) private var openSettings
 
     /// Expands, then collapses, on its own: `--demo disclosure`, and the tests that watch the height.
     private let playsDisclosureDemo: Bool
+    /// The login whose reset card starts open: `--snapshot` only.
+    private let initialResets: String?
 
     init(
-        store: PoolStore, connection: ProxyConnection, showsAccounts: Bool = LaunchOptions.demo == .accounts, setup: ProxySetup? = nil,
-        playsDisclosureDemo: Bool = LaunchOptions.demo == .disclosure
+        store: PoolStore, connection: ProxyConnection, showsAccounts: Bool? = nil, setup: ProxySetup? = nil,
+        playsDisclosureDemo: Bool = LaunchOptions.demo == .disclosure, openResets: String? = nil
     ) {
         self.store = store
         self.connection = connection
-        _showsAccounts = State(initialValue: showsAccounts)
+        _showsAccounts = State(initialValue: showsAccounts ?? (LaunchOptions.demo == .accounts || (!LaunchOptions.isDemo && !playsDisclosureDemo)))
         fixedSetup = setup
         self.playsDisclosureDemo = playsDisclosureDemo
-    }
-
-    /// The pool on show: the one picked here, else the menu bar's.
-    private var provider: String? {
-        store.state.providers.contains(panelChoice) ? panelChoice : store.menuBarProvider(choice: menuBarChoice)
-    }
-
-    private var summary: PoolSummary? {
-        provider.flatMap { store.state.summaries[$0] }
+        initialResets = openResets
     }
 
     /// The first-run steps, while CLIProxyAPI isn't running here or no key works; see `ProxySetup`.
@@ -52,12 +43,6 @@ struct PoolPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // No name or mark up top: the item just clicked says which app this is, as Apple's own
-            // menu bar extras leave it. With one provider, or during setup, the content comes first.
-            if setup == nil, store.state.providers.count > 1 {
-                providerPicker
-                    .padding(.bottom, 12)
-            }
             // With Reduce Motion the swap between the two cross-fades without the height easing along.
             if let setup {
                 ProxySetupView(setup: setup, connection: connection, store: store)
@@ -67,14 +52,15 @@ struct PoolPanel: View {
                     .transition(reduceMotion ? .opacity.animation(.easeInOut(duration: 0.2)) : .opacity)
             }
             Divider()
-                .padding(.top, 10)
-                .padding(.bottom, 8)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
             footer
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .frame(width: 300)
+        .padding(.horizontal, 14)
+        .padding(.top, 11)
+        .padding(.bottom, 8)
+        .frame(width: 374)
+        .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 18))
         // The menu bar window sizes itself to this; without it, expanding clips the content.
         .fixedSize(horizontal: false, vertical: true)
         // The window has no title, so VoiceOver names the panel here.
@@ -93,43 +79,52 @@ struct PoolPanel: View {
         .onDisappear { PanelOpener.isPanelOpen = false }
     }
 
-    /// The pool on show, and its accounts on request.
     private var pool: some View {
         VStack(alignment: .leading, spacing: 0) {
             if store.outageAdvice != .none {
                 ProxyDownNotice(store: store, connection: connection)
                     .padding(.bottom, 12)
             }
-            if let summary {
-                WindowPair(summary: summary, forecast: provider.flatMap { store.state.forecasts[$0] }, short: ProviderDisplay.shortWindow(provider))
-                    .contentShape(.rect)
-                    .onTapGesture(perform: toggleAccounts)
-            } else {
+            if !store.state.providers.isEmpty {
+                VStack(spacing: 5) {
+                    ForEach(store.state.providers, id: \.self) { provider in
+                        ProviderSummaryRow(provider: provider, summary: store.state.summaries[provider], forecast: store.state.forecasts[provider])
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(.primary.opacity(0.045), in: .rect(cornerRadius: 8))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Pool usage")
+            } else if store.state.details.isEmpty {
                 noReading
             }
-            if let provider, let health = store.incidents[provider], let line = health.line(title: ProviderDisplay.title(provider)),
-               let page = StatusPage.forProvider(provider) {
-                IncidentLine(text: line, page: page.pageURL)
-                    .padding(.top, 10)
+            ForEach(store.state.providers, id: \.self) { provider in
+                if let health = store.incidents[provider], let line = health.line(title: ProviderDisplay.title(provider)),
+                   let page = StatusPage.forProvider(provider) {
+                    IncidentLine(text: line, page: page.pageURL)
+                        .padding(.top, 6)
+                }
             }
-            AccountsDisclosure(isExpanded: showsAccounts, action: toggleAccounts)
-                .padding(.top, 12)
-            if showsAccounts {
-                let healthOnly = store.state.details.filter(\.isHealthOnly)
-                AccountsSection(
-                    details: store.state.details.filter { $0.provider == provider && !$0.isHealthOnly },
-                    healthOnly: healthOnly,
-                    showsProviders: store.state.providers.count > 1 || !healthOnly.isEmpty,
-                    short: ProviderDisplay.shortWindow(provider),
-                    isOffline: store.isOffline,
-                    hasManagementKey: connection.endpoint != nil,
-                    proxyReadAt: store.proxyReadAt,
-                    usageAPIReadAt: provider.flatMap { store.state.usageAPIReadAt[$0] },
-                    proxyURL: connection.baseURL
-                )
-                    .padding(.top, 4)
-                    // The rows cross-fade on their own clock, so the height above never animates; see `toggleAccounts`.
+            ExpiringResetsNotice(details: store.state.details)
+            if !store.state.details.isEmpty {
+                AccountsDisclosure(count: store.state.details.count, showsQuotas: !store.state.providers.isEmpty, isExpanded: showsAccounts, action: toggleAccounts)
+                    .padding(.top, 8)
+                if showsAccounts {
+                    AccountsSection(
+                        store: store,
+                        details: store.state.details,
+                        isOffline: store.isOffline,
+                        hasManagementKey: connection.endpoint != nil,
+                        proxyReadAt: store.proxyReadAt,
+                        usageAPIReadAt: store.state.usageAPIReadAt.values.max(),
+                        proxyURL: connection.baseURL,
+                        openResets: initialResets
+                    )
+                    .task(id: store.state.details.compactMap(\.authIndex)) { await store.loadResetRows() }
+                    .padding(.top, 6)
                     .transition(.opacity.animation(.easeInOut(duration: 0.2)))
+                }
             }
         }
     }
@@ -151,30 +146,8 @@ struct PoolPanel: View {
         }
     }
 
-    /// With pools from more than one provider, a pop-up heads the panel and picks the one on show.
-    private var providerPicker: some View {
-        Picker("Provider", selection: Binding(get: { provider ?? "" }, set: { panelChoice = $0 })) {
-            ForEach(store.state.providers, id: \.self) { name in
-                Text(ProviderDisplay.title(name)).tag(name)
-            }
-        }
-        .pickerStyle(.menu)
-        .buttonStyle(.borderless)
-        .labelsHidden()
-        .fixedSize()
-        // The borderless button insets its title; this lines it up with the window titles below.
-        .padding(.leading, -3)
-        .padding(.vertical, -4)
-        .accessibilityLabel("Provider")
-    }
-
     private func showSettings() {
         SettingsOpener.open(openSettings)
-    }
-
-    private var hasOnlyRefusedTokens: Bool {
-        let rows = store.state.details.filter { $0.provider == provider }
-        return !rows.isEmpty && rows.allSatisfy { $0.status == .limitsUnavailable }
     }
 
     private var noReading: some View {
@@ -182,7 +155,7 @@ struct PoolPanel: View {
             Text(verbatim: "–")
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .foregroundStyle(.tertiary)
-            Text(hasOnlyRefusedTokens ? String(localized: "Limits not available for these logins.") : String(localized: "No account could be read yet."))
+            Text("No account could be read yet.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -192,7 +165,7 @@ struct PoolPanel: View {
         HStack(spacing: 6) {
             RefreshButton(store: store)
 
-            if summary?.isPartial == true {
+            if store.state.summaries.values.contains(where: \.isPartial) {
                 Label("Partial", systemImage: "exclamationmark.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -345,7 +318,7 @@ private struct ProxyDownNotice: View {
     var body: some View {
         let advice = store.outageAdvice
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Text(title(advice))
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -411,103 +384,129 @@ enum Motion {
 
 // MARK: - Windows
 
-private struct WindowPair: View {
-    let summary: PoolSummary
+private struct ProviderSummaryRow: View {
+    let provider: String
+    let summary: PoolSummary?
     let forecast: PoolForecast?
-    let short: ShortWindow
+
+    private var short: ShortWindow { ProviderDisplay.shortWindow(provider) }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
-            // The locked share and its line come together: a sliver with no words would be a mystery.
-            let locked = PoolNotes.locked(summary.session)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 20) {
-                    WindowColumn(
-                        window: .session,
-                        short: short,
-                        freePercent: summary.session.freePercent,
-                        line: GainLine.session(summary.session.resets.filter { $0.date > now }),
-                        forecast: forecast?.session,
-                        notes: PoolNotes.lines(summary, window: .session, now: now),
-                        now: now,
-                        lockedPercent: locked == nil ? 0 : summary.session.lockedPercent,
-                        inlineNote: locked == nil ? PoolNotes.inline(summary) : nil
-                    )
-                    WindowColumn(
-                        window: .weekly,
-                        short: short,
-                        freePercent: summary.weekly.freePercent,
-                        line: GainLine.weekly(summary.weekly.resets.filter { $0.date > now }),
-                        forecast: forecast?.weekly,
-                        notes: PoolNotes.lines(summary, window: .weekly, now: now),
-                        now: now,
-                        budget: summary.weeklyBudget
-                    )
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    ProviderLogo(provider: provider)
+                    Text(ProviderDisplay.title(provider))
+                        .lineLimit(1)
                 }
-                // Too long for its column, so it runs under both, starting where the 5-hour lines do.
-                if let locked {
-                    Text(locked)
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 5)
-                }
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                quota(.session, abbreviation: short.abbreviation, reading: summary?.session, now: now)
+                quota(.weekly, abbreviation: String(localized: "Week"), reading: summary?.weekly, now: now)
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(ProviderDisplay.title(provider))
         }
+    }
+
+    private func quota(_ window: PoolWindow, abbreviation: String, reading: WindowSummary?, now: Date) -> some View {
+        let resets = reading?.resets.filter { $0.date > now } ?? []
+        let notes = summary.map { PoolNotes.lines($0, window: window, now: now) } ?? []
+        return ProviderQuotaMeter(
+            window: window, short: short, abbreviation: abbreviation,
+            reading: reading,
+            line: window == .session ? GainLine.session(resets) : GainLine.weekly(resets),
+            forecast: window == .session ? forecast?.session : forecast?.weekly,
+            budget: window == .weekly ? summary?.weeklyBudget : nil,
+            notes: notes, now: now,
+            opensInHoverDemo: provider == ClaudeProvider().proxyName && window == .session
+        )
     }
 }
 
-private struct WindowColumn: View {
+private struct ProviderQuotaMeter: View {
     let window: PoolWindow
     let short: ShortWindow
-    let freePercent: Double
+    let abbreviation: String
+    let reading: WindowSummary?
     let line: GainLine?
     let forecast: Pace.Forecast?
+    let budget: WeeklyBudget?
     let notes: [String]
     let now: Date
-    /// The 5-hour share held by accounts whose week is spent; see `WindowSummary.lockedPercent`.
-    var lockedPercent = 0.0
-    var inlineNote: String?
-    /// The weekly window's daily share; see `WeeklyBudget`.
-    var budget: WeeklyBudget?
+    let opensInHoverDemo: Bool
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.self) private var environment
+    @State private var showsBreakdown = false
+    @State private var pendingOpen: Task<Void, Never>?
 
     var body: some View {
-        let level = PoolLevel(freePercent)
-        // Resolved, not `.primary` itself: a `.primary` fill blends into the panel's material and
-        // comes out grey beside the number, which Text draws as the solid label colour.
-        let tint = level.warningTint ?? Color(Color.primary.resolve(in: environment))
-        VStack(alignment: .leading, spacing: 0) {
-            // One element for the title, the number and the meter, so VoiceOver reads the share once.
-            VStack(alignment: .leading, spacing: 0) {
-                Text(window.title(short))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(verbatim: "\(level.percent)%")
-                        .font(.system(size: 34, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(level.percent)))
-                        .foregroundStyle(level.warningTint ?? .primary)
-                    Text("left")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+        Group {
+            if let reading {
+                let level = PoolLevel(reading.freePercent)
+                Button {
+                    showsBreakdown.toggle()
+                } label: {
+                    meter(level: level, reading: reading)
                 }
-                Meter(free: freePercent, comingBack: Double(line?.points ?? 0), locked: lockedPercent, tint: tint)
-                    .frame(height: 6)
-                    .padding(.top, 5)
+                .buttonStyle(.plain)
+                .onHover(perform: hover)
+                .popover(isPresented: $showsBreakdown, arrowEdge: .bottom) {
+                    GainBreakdown(window: window, short: short, line: line, forecast: forecast, budget: budget, notes: notes, now: now)
+                }
+                .onAppear {
+                    if opensInHoverDemo && LaunchOptions.demo == .hover { hover(true) }
+                }
+                .onDisappear { pendingOpen?.cancel() }
+                .accessibilityLabel(window.title(short))
+                .accessibilityValue(AccessibilityText.meter(
+                    freePercent: level.percent, comingBackPercent: line?.points ?? 0,
+                    lockedPercent: Int(reading.lockedPercent.rounded())
+                ))
+            } else {
+                HStack {
+                    Text(abbreviation).foregroundStyle(.secondary).fixedSize()
+                    Spacer(minLength: 0)
+                    Text(verbatim: "—").foregroundStyle(.secondary)
+                }
+                .help("No reading")
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(window.title(short))
-            .accessibilityValue(AccessibilityText.meter(freePercent: level.percent, comingBackPercent: line?.points ?? 0, lockedPercent: Int(lockedPercent.rounded())))
-            GainLabel(window: window, short: short, line: line, forecast: forecast, notes: notes, now: now, inlineNote: inlineNote, budget: budget)
-                .padding(.top, 7)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(reduceMotion ? nil : .smooth, value: level.percent)
+        .font(.caption)
+        .frame(width: 88)
+    }
+
+    private func meter(level: PoolLevel, reading: WindowSummary) -> some View {
+        HStack(spacing: 3) {
+            Text(abbreviation).foregroundStyle(.secondary).fixedSize()
+            Spacer(minLength: 0)
+            Meter(
+                free: reading.freePercent, comingBack: Double(line?.points ?? 0),
+                locked: reading.lockedPercent, tint: level.warningTint ?? Color(Color.primary.resolve(in: environment))
+            )
+            .frame(width: 20, height: 4)
+            Text(verbatim: "\(level.percent)%")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .foregroundStyle(level.warningTint ?? Color.primary)
+                .frame(width: 31, alignment: .trailing)
+        }
+        .contentShape(.rect)
+    }
+
+    private func hover(_ isHovering: Bool) {
+        pendingOpen?.cancel()
+        if !isHovering {
+            showsBreakdown = false
+            return
+        }
+        pendingOpen = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            showsBreakdown = true
+        }
     }
 }
 
@@ -568,123 +567,6 @@ private struct Hatch: Shape {
             x -= Self.pitch
         }
         return path
-    }
-}
-
-/// "+5% in next 4 h" or "+54% · Tue 22:00"; hovering shows the resets behind it and the pace.
-/// A predicted run-out takes the line's place, since it's the thing worth seeing unhovered;
-/// what comes back stays in the meter and the hover card.
-private struct GainLabel: View {
-    let window: PoolWindow
-    let short: ShortWindow
-    let line: GainLine?
-    let forecast: Pace.Forecast?
-    let notes: [String]
-    let now: Date
-
-    /// Under this, a 5-hour run-out is tinted.
-    private static let urgentRunOut: TimeInterval = 30 * 60
-
-    @State private var isHovering = false
-    @State private var showsBreakdown = false
-    @State private var pendingOpen: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// Shown only when there's nothing else to say under the meter.
-    var inlineNote: String?
-    var budget: WeeklyBudget?
-
-    private var runOut: String? {
-        forecast.flatMap { PaceText.inline($0, window: window, now: now) }
-    }
-
-    /// The run-out in words, since VoiceOver would read the line's "~" and "<" as symbols.
-    private var spokenRunOut: String? {
-        forecast.flatMap { PaceText.spoken($0, window: window, now: now) }
-    }
-
-    private var isUrgent: Bool {
-        guard window == .session, case let .runsOut(_, within) = forecast?.outlook else { return false }
-        return within.lowerBound < Self.urgentRunOut
-    }
-
-    /// What the line's digits count, so a refresh rolls them the right way: the run-out's time, else the gain.
-    private var number: Double {
-        if case let .runsOut(time, _) = forecast?.outlook { return time }
-        return Double(line?.points ?? 0)
-    }
-
-    var body: some View {
-        if let text = runOut ?? line.map(text(for:)) ?? (notes.isEmpty ? nil : inlineNote) {
-            Text(text)
-                .font(.callout)
-                .monospacedDigit()
-                // A refresh rolls the digits the way the big number's roll.
-                .contentTransition(reduceMotion ? .identity : .numericText(value: number))
-                .animation(reduceMotion ? nil : .smooth, value: text)
-                .foregroundStyle(isUrgent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                .underline(isHovering, pattern: .dot, color: .secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .contentShape(.rect)
-                .onHover(perform: hover)
-                .popover(isPresented: $showsBreakdown, arrowEdge: .bottom) {
-                    GainBreakdown(window: window, short: short, line: line, forecast: forecast, budget: budget, notes: notes, now: now)
-                }
-                .onAppear {
-                    if LaunchOptions.demo == .hover, window == .session { openSoon() }
-                }
-                // The hover card's content, without hovering: read as the value, or opened by name.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(spokenRunOut ?? text)
-                .accessibilityValue(details)
-                .accessibilityAction(named: showsBreakdown ? Text("Hide Details") : Text("Show Details")) { showsBreakdown.toggle() }
-        } else {
-            // Keeps both columns the same height.
-            Text(verbatim: " ").font(.callout).hidden()
-        }
-    }
-
-    private func text(for line: GainLine) -> String {
-        switch window {
-        case .session: String(localized: "+\(line.points)% \(line.lastDate.map { TimeText.span(until: $0, now: now) } ?? "")")
-        case .weekly: String(localized: "+\(line.points)% · \(line.lastDate.map { TimeText.later($0, now: now) } ?? "")")
-        }
-    }
-
-    /// Everything the card says, in its order: the resets, the daily share, the pace and its basis, the notes.
-    private var details: String {
-        var lines: [String] = []
-        if let line {
-            lines.append(String(localized: "\(window.title(short)) resets"))
-            lines += (line.items + line.later).map { "+\($0.points)% \(window == .session ? TimeText.soon($0.date, now: now) : TimeText.later($0.date, now: now))" }
-        }
-        if let budget, let text = PaceText.budget(budget, now: now) {
-            lines.append(text)
-        }
-        if let forecast {
-            lines.append(PaceText.sentence(forecast, window: window, short: short, now: now))
-            lines.append(PaceText.basis(forecast, window: window))
-        }
-        return (lines + notes).joined(separator: ", ")
-    }
-
-    private func hover(_ hovering: Bool) {
-        isHovering = hovering
-        pendingOpen?.cancel()
-        if hovering {
-            openSoon()
-        } else {
-            showsBreakdown = false
-        }
-    }
-
-    private func openSoon() {
-        pendingOpen = Task {
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            showsBreakdown = true
-        }
     }
 }
 
@@ -761,6 +643,8 @@ struct GainBreakdown: View {
 // MARK: - Accounts
 
 private struct AccountsDisclosure: View {
+    let count: Int
+    let showsQuotas: Bool
     let isExpanded: Bool
     let action: () -> Void
 
@@ -769,17 +653,23 @@ private struct AccountsDisclosure: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Text("Accounts")
+            HStack(spacing: 7) {
+                Text("All accounts")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(count, format: .number)
+                    .font(.caption.monospacedDigit())
                 Spacer()
+                if showsQuotas && isExpanded {
+                    Text("Quota left").font(.caption)
+                }
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .animation(reduceMotion ? nil : Motion.reveal, value: isExpanded)
             }
             .foregroundStyle(.secondary)
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
             .padding(.horizontal, 6)
             .background(.quaternary.opacity(isHovering ? 1 : 0), in: .rect(cornerRadius: 6))
             .contentShape(.rect)
@@ -789,93 +679,87 @@ private struct AccountsDisclosure: View {
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovering)
         .accessibilityLabel(isExpanded ? String(localized: "Hide accounts") : String(localized: "Show accounts"))
+        .accessibilityValue(count.formatted())
     }
 }
 
-private enum AccountColumns {
-    static let meter: CGFloat = 38
-    static let share: CGFloat = 34
-    static let spacing: CGFloat = 8
+/// A provider's accounts, in the order the summary lists providers; the rest follow by name.
+struct AccountGroup: Identifiable {
+    let provider: String
+    let accounts: [AccountDetail]
+    /// Rows before this group, so the cascade runs on through the list.
+    let offset: Int
+
+    var id: String { provider }
+
+    static func make(_ accounts: [AccountDetail], order: [String]) -> [Self] {
+        let byProvider = Dictionary(grouping: accounts, by: \.provider)
+        let rest = byProvider.keys.filter { !order.contains($0) }.sorted {
+            ProviderDisplay.title($0).localizedStandardCompare(ProviderDisplay.title($1)) == .orderedAscending
+        }
+        var offset = 0
+        return (order + rest).compactMap { provider in
+            guard let accounts = byProvider[provider] else { return nil }
+            defer { offset += accounts.count }
+            return Self(provider: provider, accounts: accounts, offset: offset)
+        }
+    }
 }
 
 private struct AccountsSection: View {
+    let store: PoolStore
     let details: [AccountDetail]
-    /// Logins of providers without usage windows, listed under the pool's own.
-    let healthOnly: [AccountDetail]
-    /// With logins from more than one provider, each row carries its provider's logo.
-    let showsProviders: Bool
-    let short: ShortWindow
     let isOffline: Bool
     let hasManagementKey: Bool
     let proxyReadAt: Date?
     let usageAPIReadAt: Date?
     let proxyURL: URL
-
-    @Environment(\.colorSchemeContrast) private var contrast
+    /// The login whose reset card is open, by its proxy key; one at a time.
+    @State var openResets: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            columnHeader
-                .cascadeIn(index: 0)
-            if details.count + healthOnly.count > Self.visibleRows {
-                ScrollView {
-                    rows
-                }
-                .frame(height: CGFloat(Self.visibleRows) * Self.rowPitch)
+        let accounts = AccountDetail.orderedForDisplay(details)
+        VStack(alignment: .leading, spacing: 5) {
+            // Tall enough for ten accounts before it scrolls.
+            if accounts.count > 10 {
+                ScrollView { rows(accounts) }
+                    .frame(height: 420)
             } else {
-                rows
+                rows(accounts)
             }
-            let held = details.filter(\.isStuckInCooldown)
+            let held = accounts.filter(\.isStuckInCooldown)
             if !held.isEmpty {
                 StuckCooldownLine(count: held.count, command: StuckCooldown.resetCommand(baseURL: proxyURL, authIndexes: held.compactMap(\.authIndex)))
                     .padding(.top, 2)
-                    .cascadeIn(index: details.count + healthOnly.count + 1)
             }
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(freshness(now: context.date))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(contrast.faint)
+                    .foregroundStyle(.secondary)
             }
-            .padding(.top, 2)
-            .cascadeIn(index: details.count + healthOnly.count + 1)
+            .padding(.top, 7)
         }
     }
 
-    /// Beyond this many logins the list scrolls instead of growing the panel.
-    private static let visibleRows = 8
-    private static let rowPitch: CGFloat = 23
-
-    private var rows: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(Array(details.enumerated()), id: \.element.id) { index, detail in
-                AccountRow(detail: detail, short: short, showsProvider: showsProviders, index: index + 1)
-            }
-            if !healthOnly.isEmpty {
-                Text("Health only")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(contrast.faint)
-                    .padding(.top, details.isEmpty ? 0 : 3)
-                    .help("These providers report no usage windows, so they never count toward a pool.")
-                    .cascadeIn(index: details.count + 1)
-                ForEach(Array(healthOnly.enumerated()), id: \.element.id) { index, detail in
-                    AccountRow(detail: detail, short: short, showsProvider: showsProviders, index: details.count + index + 1)
+    private func rows(_ accounts: [AccountDetail]) -> some View {
+        let groups = AccountGroup.make(accounts, order: store.state.providers)
+        return TimelineView(.periodic(from: .now, by: 60)) { context in
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(groups) { group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        AccountGroupHeader(
+                            provider: group.provider, showsQuotas: group.accounts.contains { !$0.isHealthOnly },
+                            showsFable: group.accounts.contains(where: \.showsFableWeekly)
+                        )
+                        ForEach(Array(group.accounts.enumerated()), id: \.element.id) { index, detail in
+                            AccountRow(store: store, detail: detail, now: context.date, openResets: $openResets)
+                                .cascadeIn(index: group.offset + index)
+                        }
+                    }
                 }
             }
         }
-    }
-
-    private var columnHeader: some View {
-        HStack(spacing: AccountColumns.spacing) {
-            Spacer()
-            Text(verbatim: short.abbreviation).frame(width: AccountColumns.meter)
-            Text("Week").frame(width: AccountColumns.meter)
-            Text("Share")
-                .frame(width: AccountColumns.share, alignment: .trailing)
-                .help("Share of new threads the proxy sends to each account")
-        }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(contrast.faint)
     }
 
     private func freshness(now: Date) -> String {
@@ -939,91 +823,459 @@ private struct IncidentLabelStyle: LabelStyle {
     }
 }
 
-private struct AccountRow: View {
-    let detail: AccountDetail
-    let short: ShortWindow
-    let showsProvider: Bool
-    let index: Int
+/// Column widths shared by the group headers and the rows, so every number lines up.
+private enum AccountColumns {
+    static let quota: CGFloat = 42
+    static let reset: CGFloat = 56
+    static let dot: CGFloat = 14
+    /// A model name, the same in every language.
+    static let fable = "Fable"
+}
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// A provider's name over its accounts, with the column titles its rows line up under.
+private struct AccountGroupHeader: View {
+    let provider: String
+    let showsQuotas: Bool
+    let showsFable: Bool
 
     var body: some View {
-        HStack(spacing: AccountColumns.spacing) {
-            StatusDot(status: detail.status, readAt: detail.readAt, message: detail.healthMessage)
+        HStack(spacing: 0) {
             HStack(spacing: 5) {
-                if showsProvider {
-                    ProviderLogo(provider: detail.provider)
-                        .foregroundStyle(.secondary)
-                }
-                Text(detail.label)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if let badge = detail.planBadge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(.quaternary, in: .capsule)
-                }
+                ProviderLogo(provider: provider)
+                Text(ProviderDisplay.title(provider)).fontWeight(.semibold).lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help(hoverLines.joined(separator: "\n"))
-            if let note {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-            } else {
-                MiniMeter(free: detail.sessionFree, window: .session, short: short, isUncapped: false, index: index)
-                MiniMeter(free: detail.weeklyFree, window: .weekly, short: short, isUncapped: detail.hasNoWeeklyCap, index: index)
-                Text(verbatim: detail.share.map { "\(Int($0.rounded()))%" } ?? "—")
-                    .monospacedDigit()
-                    .contentTransition(reduceMotion ? .identity : .numericText())
-                    .foregroundStyle(detail.share == nil ? .tertiary : .secondary)
-                    .frame(width: AccountColumns.share, alignment: .trailing)
+            Spacer(minLength: 4)
+            if showsQuotas {
+                Group {
+                    Text(ProviderDisplay.shortWindow(provider).abbreviation)
+                    Text("Week")
+                    Text(verbatim: AccountColumns.fable).opacity(showsFable ? 1 : 0)
+                }
+                .foregroundStyle(.secondary)
+                .frame(width: AccountColumns.quota, alignment: .trailing)
+                Color.clear.frame(width: AccountColumns.reset, height: 1)
             }
         }
-        .font(.callout)
-        .opacity(detail.status == .active || detail.status == .health(.ok) ? 1 : 0.6)
-        .animation(reduceMotion ? nil : .smooth, value: detail)
-        .cascadeIn(index: index)
+        .font(.caption)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ProviderDisplay.title(provider))
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// One account: who it is and when its week turns over, what's left in each window, and its reset.
+private struct AccountRow: View {
+    let store: PoolStore
+    let detail: AccountDetail
+    let now: Date
+    @Binding var openResets: String?
+
+    private var providerName: String { ProviderDisplay.title(detail.provider) }
+    private var short: ShortWindow { ProviderDisplay.shortWindow(detail.provider) }
+    private var isOpen: Bool { detail.authIndex != nil && openResets == detail.authIndex }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 0) {
+                identity
+                Spacer(minLength: 4)
+                if note == nil {
+                    quotas
+                    // The clear layer holds the column open for accounts with nothing to reset.
+                    ZStack(alignment: .trailing) {
+                        Color.clear.frame(height: 1)
+                        resetSlot
+                    }
+                    .frame(width: AccountColumns.reset)
+                }
+            }
+            if let index = detail.authIndex {
+                if isOpen, let grants = detail.currentResets(at: now), !grants.isEmpty {
+                    ResetCard(detail: detail, grants: grants, now: now, isOffline: store.isOffline) {
+                        openResets = nil
+                    } use: { grant in
+                        openResets = nil
+                        Task { await store.updateResets(detail, using: grant) }
+                    }
+                } else if let outcome {
+                    ResetOutcomeLine(outcome: outcome)
+                        .padding(.leading, AccountColumns.dot)
+                        .id(index)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var identity: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            StatusDot(status: detail.status, readAt: detail.readAt, message: detail.healthMessage, proxyHealth: detail.proxyHealth)
+                .frame(width: AccountColumns.dot, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(detail.label)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let plan = detail.planBadge {
+                        Text(plan).font(.caption).foregroundStyle(.secondary).fixedSize()
+                    }
+                }
+                if let subtitle {
+                    Text(subtitle.text)
+                        .font(.caption)
+                        .foregroundStyle(subtitle.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+        }
+        .contentShape(.rect)
+        .help(hoverLines.joined(separator: "\n"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(rowLabel)
         .accessibilityValue(hoverLines.joined(separator: ", "))
     }
 
-    private var hoverLines: [String] {
-        [detail.email, detail.extraUsage?.text, detail.isStuckInCooldown ? String(localized: "Still held in cooldown by CLIProxyAPI, though its quota is back") : nil]
-            .compactMap { $0 }
+    private var subtitle: (text: String, isWarning: Bool)? {
+        if let note { return (note, false) }
+        if case let .coolingDown(until) = detail.proxyHealth {
+            return (until.map { String(localized: "Retry \(TimeText.later($0, now: now))") } ?? String(localized: "Cooling down"), true)
+        }
+        if let reset = detail.weeklyResetsAt, reset > now {
+            return (String(localized: "Week resets \(TimeText.later(reset, now: now))"), false)
+        }
+        if let reset = detail.fableWeekly?.resetsAt, reset > now {
+            return (String(localized: "Fable resets \(TimeText.later(reset, now: now))"), false)
+        }
+        return detail.readAt == nil ? (String(localized: "No reading"), false) : nil
     }
 
-    /// Text in place of the meters: for logins whose windows can't be read, or that have none.
-    private var note: String? {
-        switch detail.status {
-        case .limitsUnavailable: String(localized: "Limits not available")
-        case let .health(state):
-            switch state {
-            case .ok: ProviderDisplay.title(detail.provider)
-            case let .coolingDown(until): until.map { String(localized: "Retry \(TimeText.later($0, now: .now))") } ?? String(localized: "Cooling down")
-            case .failing: String(localized: "Failing")
-            case .disabled: String(localized: "Disabled")
+    private var quotas: some View {
+        HStack(spacing: 0) {
+            QuotaCell(title: short.title, free: detail.sessionFree, reset: detail.sessionResetsAt, now: now)
+            QuotaCell(title: String(localized: "Weekly"), free: detail.weeklyFree, reset: detail.weeklyResetsAt, isUncapped: detail.hasNoWeeklyCap, now: now)
+            if detail.showsFableWeekly {
+                QuotaCell(title: AccountColumns.fable, free: detail.fableFree(at: now), reset: detail.fableWeekly?.resetsAt, now: now)
+            } else {
+                Color.clear.frame(width: AccountColumns.quota, height: 1)
             }
-        default: nil
         }
     }
 
-    /// Name, plan, status, both windows and share, as one VoiceOver element; the hover lines are its value.
+    @ViewBuilder private var resetSlot: some View {
+        if detail.provider == ClaudeProvider().proxyName, let index = detail.authIndex {
+            if store.resetBusy.contains(index) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .frame(width: 44)
+                    .help(Text(verbatim: "Checking resets…"))
+            } else if let grants = detail.currentResets(at: now) {
+                if !grants.isEmpty {
+                    Button {
+                        openResets = isOpen ? nil : index
+                    } label: {
+                        Text(verbatim: "Reset")
+                    }
+                    .buttonStyle(ResetButtonStyle(isUrgent: detail.isWorthResetting(grants, at: now), isOpen: isOpen))
+                    .help(Text(verbatim: grants.map { ResetText.summary($0, now: now) }.joined(separator: "\n")))
+                    .accessibilityLabel(Text(verbatim: "Resets for \(detail.email)"))
+                    .accessibilityValue(Text(verbatim: grants.map { ResetText.summary($0, now: now) }.joined(separator: ", ")))
+                }
+            } else {
+                Button { Task { await store.updateResets(detail) } } label: {
+                    Image(systemName: "arrow.clockwise").font(.caption).frame(width: 44, height: 20).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .disabled(store.isOffline)
+                .help(Text(verbatim: "Check for resets"))
+                .accessibilityLabel(Text(verbatim: "Check for resets"))
+            }
+        }
+    }
+
+    /// What the last tap on Use came to. A failed check only leaves the arrow to try again.
+    private var outcome: ResetOutcomeLine.Outcome? {
+        guard let index = detail.authIndex else { return nil }
+        if store.resetApplying.contains(index) { return .applying }
+        guard let message = store.resetMessages[index] else { return nil }
+        return message == ResetService.Result.used.message ? .used(message) : .problem(message)
+    }
+
+    private var hoverLines: [String] {
+        [detail.email, detail.share.map { String(localized: "Share of new threads within \(providerName)") + ": \(Int($0.rounded()))%" },
+         detail.extraUsage?.text, detail.healthMessage,
+         detail.isStuckInCooldown ? String(localized: "Still held in cooldown by CLIProxyAPI, though its quota is back") : nil]
+            .compactMap { $0 }
+    }
+
+    private var note: String? {
+        switch detail.status {
+        case .limitsUnavailable: String(localized: "Limits not available")
+        case .disabledByUser, .health(.disabled): String(localized: "Disabled")
+        case .retired: String(localized: "Retired")
+        case .health(.ok): String(localized: "Operational")
+        case let .health(.coolingDown(until)):
+            until.map { String(localized: "Retry \(TimeText.later($0, now: now))") } ?? String(localized: "Cooling down")
+        case .health(.failing): String(localized: "Failing")
+        case .active, .stale: nil
+        }
+    }
+
     private var rowLabel: String {
         let status = StatusDot.description(status: detail.status, readAt: detail.readAt, message: detail.healthMessage)
-        if let note { return [detail.label, detail.planBadge, status, note].compactMap { $0 }.joined(separator: ", ") }
+        if let note { return [detail.label, providerName, detail.planBadge, note].compactMap { $0 }.joined(separator: ", ") }
         return AccessibilityText.accountRow(
-            name: detail.label, plan: detail.planBadge, status: status, short: short,
+            name: "\(detail.label), \(providerName)", plan: detail.planBadge, status: status, short: short,
             sessionFree: detail.sessionFree.map { PoolLevel($0).percent }, weeklyFree: detail.weeklyFree.map { PoolLevel($0).percent },
             hasNoWeeklyCap: detail.hasNoWeeklyCap, share: detail.share.map { Int($0.rounded()) }
         )
+    }
+}
+
+/// What's left in one window: the number, over a hairline meter.
+private struct QuotaCell: View {
+    let title: String
+    let free: Double?
+    let reset: Date?
+    var isUncapped = false
+    let now: Date
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let level = free.map(PoolLevel.init)
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(verbatim: level.map { "\($0.percent)%" } ?? (isUncapped ? "∞" : "—"))
+                .font(.caption.weight(level?.warningTint == nil ? .medium : .semibold))
+                .monospacedDigit()
+                .foregroundStyle(level.map { AnyShapeStyle($0.warningTint ?? .primary) } ?? AnyShapeStyle(.secondary))
+            Capsule()
+                .fill(contrast.track)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(level?.warningTint ?? Color.primary.opacity(0.4))
+                        .frame(width: 30 * min(max(free ?? 0, 0), 100) / 100)
+                }
+                .frame(width: 30, height: 3)
+                .opacity(level == nil ? 0 : 1)
+        }
+        .frame(width: AccountColumns.quota, alignment: .trailing)
+        .contentShape(.rect)
+        .help(help(level))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(help(level))
+    }
+
+    private func help(_ level: PoolLevel?) -> String {
+        guard let level else { return isUncapped ? String(localized: "No weekly limit") : String(localized: "No reading") }
+        let remaining = String(localized: "\(title): \(level.percent)% left")
+        guard let reset, reset > now else { return remaining }
+        return remaining + "\n" + String(localized: "Resets \(reset.formatted(date: .abbreviated, time: .shortened))")
+    }
+}
+
+// MARK: - Manual resets
+
+enum ResetText {
+    /// "tonight at 11:59 PM", "tomorrow at 9:00 AM", "Mar 8, 2027".
+    static func deadline(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let time = ClockText.time(date, timeZone: calendar.timeZone)
+        if calendar.isDate(date, inSameDayAs: now) {
+            return (calendar.component(.hour, from: date) >= 18 ? "tonight at " : "today at ") + time
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "tomorrow at " + time
+        }
+        return "on " + date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    static func summary(_ grant: ManualReset, now: Date) -> String {
+        "\(grant.kind) reset" + (grant.count > 1 ? " ×\(grant.count)" : "")
+            + (grant.available ? "" : ", on hold")
+            + (grant.expiry.map { ", expires " + deadline($0, now: now) } ?? "")
+    }
+
+    /// One line for everything about to lapse, instead of a warning on every row.
+    static func expiring(_ grants: [ManualReset], now: Date) -> String? {
+        let soon = grants.filter { $0.available && $0.expiresSoon(at: now) }
+        guard let first = soon.compactMap(\.expiry).min() else { return nil }
+        let count = soon.reduce(0) { $0 + $1.count }
+        let kinds = Set(soon.map(\.kind))
+        let kind = kinds.count == 1 ? (kinds.first == "Full" ? "full " : "\(kinds.first ?? "") ") : ""
+        let noun = "\(count) \(kind)reset" + (count == 1 ? "" : "s")
+        let isShared = soon.allSatisfy { $0.expiry == first }
+        return isShared
+            ? "\(noun) expire\(count == 1 ? "s" : "") \(deadline(first, now: now))"
+            : "\(noun) expire within a day, the first \(deadline(first, now: now))"
+    }
+}
+
+private struct ExpiringResetsNotice: View {
+    let details: [AccountDetail]
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            if let text = ResetText.expiring(details.flatMap { $0.currentResets(at: context.date) ?? [] }, now: context.date) {
+                HStack(spacing: 6) {
+                    Image(systemName: "clock.badge.exclamationmark").foregroundStyle(.orange)
+                    Text(verbatim: text)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(.orange.opacity(0.12), in: .rect(cornerRadius: 8))
+                .padding(.top, 6)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// Quiet until the account is running dry, so the one worth resetting stands out.
+private struct ResetButtonStyle: ButtonStyle {
+    let isUrgent: Bool
+    let isOpen: Bool
+
+    @State private var isHovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let strength = (isUrgent ? 0.18 : 0.07) + (isOpen || isHovering ? 0.07 : 0) + (configuration.isPressed ? 0.07 : 0)
+        configuration.label
+            .font(.caption.weight(.medium))
+            .foregroundStyle(isUrgent ? Color.accentColor : Color.primary.opacity(0.8))
+            .frame(width: 44, height: 20)
+            .background((isUrgent ? Color.accentColor : Color.primary).opacity(strength), in: .capsule)
+            .contentShape(.capsule)
+            .onHover { isHovering = $0 }
+    }
+}
+
+/// What a reset would give back, then the button that spends it. This is the confirmation:
+/// nothing is sent until Use is pressed here.
+private struct ResetCard: View {
+    let detail: AccountDetail
+    let grants: [ManualReset]
+    let now: Date
+    let isOffline: Bool
+    let cancel: () -> Void
+    let use: (ManualReset) -> Void
+
+    @State private var position = 0
+
+    var body: some View {
+        let grant = grants[min(position, grants.count - 1)]
+        let effects = detail.effects(of: grant, at: now)
+        VStack(alignment: .leading, spacing: 10) {
+            if grants.count > 1 {
+                Picker(selection: $position) {
+                    ForEach(grants.indices, id: \.self) { Text(verbatim: "\(grants[$0].kind) reset").tag($0) }
+                } label: {
+                    Text(verbatim: "Reset")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+            }
+            if !grant.clears.isEmpty {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(effects, id: \.title) { effect in
+                        self.effect(effect).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            HStack(alignment: .center, spacing: 6) {
+                Text(verbatim: footnote(grant, effects: effects))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button(action: cancel) { Text(verbatim: "Cancel") }
+                Button { use(grant) } label: { Text(verbatim: "Use \(grant.kind == "Full" ? "full" : grant.kind) reset") }
+                    .buttonStyle(UseButtonStyle())
+                    .disabled(isOffline || !grant.available || grant.id == nil)
+                    .accessibilityLabel(Text(verbatim: "Use \(grant.kind) reset for \(detail.email)"))
+            }
+            .controlSize(.small)
+        }
+        .padding(10)
+        .background(.primary.opacity(0.05), in: .rect(cornerRadius: 8))
+    }
+
+    private func effect(_ effect: ResetEffect) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: effect.title).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 3) {
+                if effect.isRestored, effect.percent != 100 {
+                    Text(verbatim: effect.percent.map { "\($0)%" } ?? "—").foregroundStyle(.secondary)
+                    Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary)
+                    Text(verbatim: "100%").fontWeight(.semibold).foregroundStyle(.green)
+                } else {
+                    Text(verbatim: effect.percent.map { "\($0)%" } ?? "—")
+                    Text(verbatim: "no change").font(.caption2)
+                }
+            }
+            .font(.callout)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+
+    private func footnote(_ grant: ManualReset, effects: [ResetEffect]) -> String {
+        if !grant.available { return "On hold right now." }
+        if !grant.clears.isEmpty, effects.allSatisfy({ !$0.isRestored || $0.percent == 100 }) {
+            return "Already full, so this would be wasted."
+        }
+        return "Can’t be undone." + (grant.expiry.map { "\nExpires \(ResetText.deadline($0, now: now))." } ?? "")
+    }
+}
+
+/// Always in the accent colour: the system's prominent button turns grey, and reads like Cancel,
+/// whenever the menu bar's window isn't key.
+private struct UseButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.medium)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .frame(height: 20)
+            .background(Color.accentColor, in: .rect(cornerRadius: 5))
+            .brightness(configuration.isPressed ? -0.1 : 0)
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(.rect)
+    }
+}
+
+private struct ResetOutcomeLine: View {
+    enum Outcome: Equatable {
+        case applying, used(String), problem(String)
+    }
+
+    let outcome: Outcome
+
+    var body: some View {
+        HStack(spacing: 5) {
+            switch outcome {
+            case .applying:
+                Text(verbatim: "Applying reset…")
+            case let .used(message):
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Text(verbatim: message)
+            case let .problem(message):
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text(verbatim: message)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1031,24 +1283,32 @@ private struct StatusDot: View {
     let status: AccountDetail.Status
     let readAt: Date?
     var message: String?
+    var proxyHealth: AccountHealth.State?
 
     var body: some View {
         let description = Self.description(status: status, readAt: readAt, message: message)
         Group {
-            switch status {
-            case .active: Circle().fill(.green)
-            case .stale: Circle().fill(.yellow)
-            case .retired: Circle().strokeBorder(.secondary, lineWidth: 1.2)
-            case .disabledByUser, .health(.disabled): Circle().fill(.tertiary)
-            case .limitsUnavailable: Circle().strokeBorder(.yellow, lineWidth: 1.2)
-            case .health(.ok): Circle().fill(.green)
-            case .health(.coolingDown): Circle().fill(.orange)
-            case .health(.failing): Circle().fill(.red)
+            if case .coolingDown = proxyHealth {
+                Circle().fill(.orange)
+            } else {
+                dot
             }
         }
         .frame(width: 7, height: 7)
         .help(description)
         .accessibilityLabel(description)
+    }
+
+    @ViewBuilder private var dot: some View {
+        switch status {
+        case .active, .health(.ok): Circle().fill(.green)
+        case .stale: Circle().fill(.yellow)
+        case .retired: Circle().strokeBorder(.secondary, lineWidth: 1.2)
+        case .disabledByUser, .health(.disabled): Circle().fill(.tertiary)
+        case .limitsUnavailable: Circle().strokeBorder(.yellow, lineWidth: 1.2)
+        case .health(.coolingDown): Circle().fill(.orange)
+        case .health(.failing): Circle().fill(.red)
+        }
     }
 
     static func description(status: AccountDetail.Status, readAt: Date?, message: String?) -> String {
@@ -1061,58 +1321,6 @@ private struct StatusDot: View {
         case .health(.ok): String(localized: "Working; this provider reports no usage windows")
         case .health(.coolingDown): message.map { String(localized: "Held back by the proxy: \($0)") } ?? String(localized: "Held back by the proxy")
         case .health(.failing): message.map { String(localized: "Failing: \($0)") } ?? String(localized: "Failing")
-        }
-    }
-}
-
-/// A row's free share for one window; fills from empty when the row appears.
-private struct MiniMeter: View {
-    let free: Double?
-    let window: PoolWindow
-    let short: ShortWindow
-    /// Read, and the plan simply has no cap for this window.
-    let isUncapped: Bool
-    let index: Int
-
-    @State private var isRevealed = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        Group {
-            if let free {
-                let level = PoolLevel(free)
-                Capsule()
-                    .fill(contrast.track)
-                    .overlay(alignment: .leading) {
-                        GeometryReader { geometry in
-                            Capsule()
-                                .fill(level.warningTint ?? .primary.opacity(contrast == .increased ? 1 : 0.75))
-                                .frame(width: geometry.size.width * (isRevealed ? min(max(free, 0), 100) / 100 : 0))
-                        }
-                    }
-                    .frame(height: 4)
-                    .help(String(localized: "\(window.title(short)): \(level.percent)% left"))
-                    .animation(reduceMotion ? nil : .smooth, value: free)
-            } else if isUncapped {
-                Text(verbatim: "∞")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .help("No weekly limit")
-            } else {
-                Text(verbatim: "—")
-                    .font(.caption)
-                    .foregroundStyle(contrast.faint)
-                    .help("No reading")
-            }
-        }
-        .frame(width: AccountColumns.meter)
-        .onAppear {
-            guard !reduceMotion else {
-                isRevealed = true
-                return
-            }
-            withAnimation(Motion.reveal.delay(0.08 + Motion.stagger * Double(index))) { isRevealed = true }
         }
     }
 }

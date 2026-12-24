@@ -23,7 +23,11 @@ public struct EbbData: Sendable {
     /// The stem of an account's cache files: a hash of its email, so the folder names no one and
     /// an email such as `../../x` can't reach outside it.
     public static func cacheName(for email: String) -> String {
-        SHA256.hash(data: Data(email.lowercased().utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        cacheName(forIdentity: email.lowercased())
+    }
+
+    public static func cacheName(forIdentity identity: String) -> String {
+        SHA256.hash(data: Data(identity.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
     public struct Removal: Sendable, Equatable {

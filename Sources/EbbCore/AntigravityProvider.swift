@@ -18,7 +18,11 @@ public struct AntigravityProvider: Provider {
             authIndex: authIndex,
             method: "POST",
             url: Self.summaryEndpoint,
-            header: ["Authorization": ProxyAPICall.bearer, "Content-Type": "application/json", "User-Agent": "Ebb"],
+            header: [
+                "Authorization": ProxyAPICall.bearer,
+                "Content-Type": "application/json",
+                "User-Agent": "antigravity/1.15.8 darwin/arm64",
+            ],
             data: data ?? "{}"
         )
     }

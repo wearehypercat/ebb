@@ -20,13 +20,17 @@ enum AccountFetch<Value> {
     }
 }
 
-/// Asks an account's provider directly, for accounts the proxy has no fresh headers for.
+/// Asks a local Claude account's provider directly for usage and plan data.
 struct AccountClient {
     private let session = Transport.session(timeout: 15, maxConnectionsPerHost: 1)
 
-    func fetchUsage(_ account: ProxyAccount) async -> AccountFetch<[UsageLimit]> {
+    func fetchUsage(_ account: ProxyAccount) async -> AccountFetch<DatedLimits> {
         await fetch(account.provider.usageRequest(accessToken: account.accessToken)) { data in
-            account.provider.parseUsage(data).map { ($0, UsageLimit.encodeList($0)) }
+            account.provider.parseUsage(data).map {
+                var reading = DatedLimits(limits: $0, date: .now)
+                reading.manualResets = ManualReset.parse(data)
+                return (reading, UsageLimit.encodeList($0))
+            }
         }
     }
 

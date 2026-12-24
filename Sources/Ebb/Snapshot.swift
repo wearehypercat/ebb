@@ -18,6 +18,12 @@ enum Snapshot {
                     try? data.write(to: directory.appending(path: name))
                 }
             }
+            // The reset card, open on the account with the most to choose from.
+            let holder = store.state.details.max { ($0.manualReading?.manualResets?.count ?? 0) < ($1.manualReading?.manualResets?.count ?? 0) }
+            if let index = holder?.authIndex, holder?.manualReading?.manualResets?.isEmpty == false,
+               let data = png(of: PoolPanel(store: store, connection: connection, showsAccounts: true, openResets: index), scheme: scheme) {
+                try? data.write(to: directory.appending(path: "\(prefix)-\(appearance)-reset.png"))
+            }
             for (window, card) in hoverCards(store: store) {
                 if let data = png(of: card, scheme: scheme) {
                     try? data.write(to: directory.appending(path: "\(prefix)-\(appearance)-hover-\(window).png"))

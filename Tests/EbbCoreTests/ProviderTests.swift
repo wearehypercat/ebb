@@ -211,6 +211,7 @@ private let observed = Date(timeIntervalSince1970: 1_793_040_000)
         let antigravity = try #require(AntigravityProvider().usageCall(for: login("antigravity-agy@example.com.json")))
         #expect(antigravity.method == "POST")
         #expect(antigravity.data == #"{"project":"example-project-000"}"#)
+        #expect(antigravity.header["User-Agent"]?.hasPrefix("antigravity/") == true)
     }
 
     @Test func noCallWithoutAnAuthIndex() throws {
@@ -419,7 +420,7 @@ private let observed = Date(timeIntervalSince1970: 1_793_040_000)
         let claude = try claudeLogin()
         let usage = try #require(ClaudeProvider().usageCall(for: claude))
         let plan = try #require(ClaudeProvider().planCall(for: claude))
-        #expect(usage.url.absoluteString == "https://api.anthropic.com/api/oauth/usage")
+        #expect(usage.url.absoluteString == "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1")
         #expect(plan.url.absoluteString == "https://api.anthropic.com/api/oauth/profile")
         for call in [usage, plan] {
             #expect(call.method == "GET")

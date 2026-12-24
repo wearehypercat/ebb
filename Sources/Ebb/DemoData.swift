@@ -13,13 +13,14 @@ enum DemoData {
         var sessionResetIn: TimeInterval = 2 * 3600
         var weeklyUsed: Double?
         var weeklyResetIn: TimeInterval = 3 * 86400
+        var fableUsed: Double?
         var status: AccountDetail.Status = .active
         var message: String?
     }
 
     private static let logins = [
-        Login(provider: "claude", email: "work@example.com", plan: "max_20x", sessionUsed: 64, sessionResetIn: 132 * 60, weeklyUsed: 71),
-        Login(provider: "claude", email: "research@example.com", plan: "max_5x", sessionUsed: 12, sessionResetIn: 41 * 60),
+        Login(provider: "claude", email: "work@example.com", plan: "max_20x", sessionUsed: 64, sessionResetIn: 132 * 60, weeklyUsed: 71, fableUsed: 89),
+        Login(provider: "claude", email: "research@example.com", plan: "max_5x", sessionUsed: 12, sessionResetIn: 41 * 60, fableUsed: 7),
         Login(provider: "claude", email: "side@example.com", plan: "max_5x", sessionUsed: 30, sessionResetIn: 250 * 60),
         Login(provider: "claude", email: "lab@example.com", plan: "max_5x", sessionUsed: 20, sessionResetIn: 70 * 60, weeklyUsed: 100, weeklyResetIn: 3 * 3600),
         Login(provider: "codex", email: "plus@example.com", plan: "plus", sessionUsed: 25, sessionResetIn: 95 * 60, weeklyUsed: 60, weeklyResetIn: 4 * 86400),
@@ -95,17 +96,33 @@ enum DemoData {
                 plan: plan,
                 status: login.status,
                 sessionFree: login.sessionUsed.map { 100 - $0 },
+                sessionResetsAt: login.sessionUsed.map { _ in now + login.sessionResetIn },
                 weeklyFree: login.weeklyUsed.map { 100 - $0 },
+                weeklyResetsAt: login.weeklyUsed.map { _ in now + login.weeklyResetIn },
                 readAt: limits.isEmpty ? nil : readAt,
                 provider: login.provider,
                 fileName: "\(login.provider)-\(login.email).json",
-                planTitle: isClaude ? nil : PlanWeights.defaults[login.provider]?.first { $0.plan == login.plan }?.title
+                planTitle: isClaude ? nil : PlanWeights.defaults[login.provider]?.first { $0.plan == login.plan }?.title,
+                fableWeekly: login.fableUsed.map {
+                    UsageLimit(kind: .weeklyScoped, usedPercent: $0, resetsAt: now + login.weeklyResetIn, scopedModel: "Fable")
+                }
             )
             detail.healthMessage = login.message
             // One Claude login the proxy still skips though its quota is back.
             if login.email == "side@example.com" {
                 detail.isStuckInCooldown = true
                 detail.authIndex = "4"
+            }
+            if login.email == "work@example.com" || login.email == "lab@example.com" {
+                detail.authIndex = login.email
+                var reading = DatedLimits(limits: limits, date: now)
+                reading.manualResets = [ManualReset(id: "full", kind: "Full", count: 1, available: true, expiry: now + 9 * 3600,
+                                                    clears: [ManualReset.session, ManualReset.week, ManualReset.fable])]
+                if login.fableUsed != nil {
+                    reading.manualResets?.append(ManualReset(id: "fable", kind: "Fable", count: 1, available: true, expiry: now + 74 * 86400,
+                                                             clears: [ManualReset.session, ManualReset.fable]))
+                }
+                detail.manualReading = reading
             }
             details.append(detail)
         }

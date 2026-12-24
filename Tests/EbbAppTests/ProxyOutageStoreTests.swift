@@ -108,6 +108,28 @@ import Testing
         proxy.stop()
     }
 
+    /// Opening the panel fills rows of idle logins at once instead of a minute apart, but tries each
+    /// only once: the paced queue has them from then on, whether or not the first read worked.
+    @Test func openingThePanelReadsEachUnreadLoginOfAnotherProviderOnce() async throws {
+        let listing = #"""
+        {"files":[{"name":"codex-a.json","provider":"codex","email":"a@example.com","auth_index":"1"},
+        {"name":"antigravity-a.json","provider":"antigravity","email":"a@example.com","auth_index":"2"},
+        {"name":"codex-off.json","provider":"codex","email":"b@example.com","auth_index":"3","disabled":true},
+        {"name":"claude-a.json","provider":"claude","email":"c@example.com","auth_index":"4"}]}
+        """#
+        let proxy = FakeProxy(listing: Data(listing.utf8))
+        try proxy.start()
+        defer { proxy.stop() }
+        let store = try makeStore(proxy: proxy, hasLogin: false)
+        await store.readProxyOnce()
+
+        let calls = proxy.managementCallCount
+        await store.readUnreadLogins()
+        #expect(proxy.managementCallCount == calls + 2)
+        await store.readUnreadLogins()
+        #expect(proxy.managementCallCount == calls + 2)
+    }
+
     /// Five refusals lock this Mac out for 30 minutes, after which even the right key is refused.
     @Test func aRefusedKeyFromTheLoginsFolderIsNeverSentAgain() async throws {
         let proxy = FakeProxy(listing: Data(), refusesKeys: true)

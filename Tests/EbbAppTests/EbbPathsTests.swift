@@ -12,6 +12,7 @@ import Testing
             EbbPaths.configDirectory, EbbPaths.modeFile,
             EbbPaths.retiredAccounts(remoteHost: nil).file, EbbPaths.retiredAccounts(remoteHost: "proxy.example.com").file,
             EbbPaths.cacheDirectory, EbbPaths.usageCache(for: "a@example.com"), EbbPaths.planCache(for: "a@example.com"),
+            EbbPaths.remoteFableCache(proxy: URL(string: "https://proxy.example.com")!, authIndex: "42"),
         ]
         for url in written {
             #expect(removed.contains { url.path == $0 || url.path.hasPrefix($0 + "/") }, "\(url.path) is written but not removed")

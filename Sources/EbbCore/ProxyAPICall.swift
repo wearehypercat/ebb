@@ -37,6 +37,7 @@ public struct ProxyAPICall: Sendable, Equatable {
 
 /// What one usage call told Ebb.
 public struct UsageCallReading: Sendable, Equatable {
+    public var manualResets: [ManualReset]?
     /// `nil` when the answer carried no windows, as Meta's does while its 5-hour window is idle.
     public var limits: [UsageLimit]?
     public var planName: String?

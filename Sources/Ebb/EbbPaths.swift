@@ -23,6 +23,11 @@ enum EbbPaths {
         cacheDirectory.appending(path: "\(EbbData.cacheName(for: email)).usage.json")
     }
 
+    static func remoteFableCache(proxy: URL, authIndex: String) -> URL {
+        let key = "remote-fable\n\(proxy.absoluteString)\n\(authIndex)"
+        return cacheDirectory.appending(path: "\(EbbData.cacheName(forIdentity: key)).fable.json")
+    }
+
     static func planCache(for email: String) -> URL {
         cacheDirectory.appending(path: "\(EbbData.cacheName(for: email)).plan.json")
     }

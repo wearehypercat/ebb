@@ -137,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if LaunchOptions.isLive {
                 Task {
                     await model.store.readProxyOnce()
+                    await model.store.readUnreadLogins()
+                    await model.store.loadResetRows()
                     Snapshot.write(store: model.store, connection: model.connection, to: directory, prefix: "live")
                     try? model.store.diagnosticsText().write(to: directory.appending(path: "live-diagnostics.txt"), atomically: true, encoding: .utf8)
                     exit(0)

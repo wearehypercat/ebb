@@ -27,8 +27,8 @@ struct RefreshOutcome: Equatable {
 /// Keeps the pools fresh while the menu bar item is visible.
 ///
 /// CLIProxyAPI's management API is the main source: free, polled every 30 s, carrying the
-/// quota signals of each login's latest real response. Providers are asked only for idle
-/// logins and plan checks, one request at a time and at least a minute apart: Claude directly
+/// quota signals of each login's latest real response. Providers supply idle usage, Claude's
+/// Fable limits, and plan checks, one request at a time and at least a minute apart: Claude directly
 /// with the login's token from the proxy's folder, the others through the proxy's `api-call`,
 /// which holds the token. With a proxy on another machine, Claude goes through `api-call` too.
 @MainActor
@@ -44,6 +44,10 @@ final class PoolStore {
     /// Each call to `muse-code/key` also mints a key, so Meta logins are read at most hourly.
     static let callMinimumAge: [String: TimeInterval] = [MetaProvider().proxyName: 60 * 60]
 
+    private(set) var resetBusy = Set<String>()
+    /// Those of `resetBusy` spending a reset, rather than checking for one.
+    private(set) var resetApplying = Set<String>()
+    private(set) var resetMessages: [String: String] = [:]
     private(set) var state = PoolState()
     /// When the proxy last answered; `nil` while it's unreachable.
     private(set) var proxyReadAt: Date?
@@ -98,6 +102,8 @@ final class PoolStore {
     @ObservationIgnored private var tiers: [String: String] = [:]
     /// `api-call` logins, by auth file name.
     @ObservationIgnored private var callReadings: [String: DatedLimits] = [:]
+    /// Fable readings by the current proxy's auth index. A distant-past date means the disk cache had no fresh entry.
+    @ObservationIgnored private var remoteFableReadings: [String: DatedLimits] = [:]
     @ObservationIgnored private var callPlans: [String: String] = [:]
     @ObservationIgnored private var callStates: [String: FetchState] = [:]
     @ObservationIgnored private var callPlanStates: [String: FetchState] = [:]
@@ -249,12 +255,15 @@ final class PoolStore {
         await incidentAlerts.enable()
     }
 
-    /// Called when the panel opens: polls the proxy and re-reads one idle account,
+    /// Called when the panel opens: polls the proxy and re-reads one eligible account,
     /// unless a provider request went out within the last minute.
     func panelDidOpen() {
         recompute()
         guard !loops.isEmpty else { return }
-        Task { await pollProxy() }
+        Task {
+            await pollProxy()
+            await readUnreadLogins()
+        }
         if isProviderSlotFree(at: .now), let job = nextJob(usageMinimumAge: Self.staleOnOpen) {
             Task { await run(job) }
         }
@@ -303,6 +312,8 @@ final class PoolStore {
         callStates = [:]
         callPlanStates = [:]
         callReadings = [:]
+        remoteFableReadings = [:]
+        resetMessages.removeAll()
         callPlans = [:]
         // A login of the same name on the other proxy starts with no evidence against its plan.
         inactiveStreaks = [:]
@@ -479,6 +490,8 @@ final class PoolStore {
     private func writeSignalCaches() {
         for account in accounts.values {
             guard let quota = signals(for: account), ReadingChoice.hasFreshSignals(quota, now: .now) else { continue }
+            // The usage cache already has a Fable reading that headers cannot replace.
+            guard usageReadings[account.email]?.limits.contains(where: \.isFableWeekly) != true else { continue }
             let data = UsageLimit.encodeList(quota.limits)
             guard writtenCaches[account.email] != data else { continue }
             writtenCaches[account.email] = data
@@ -493,12 +506,45 @@ final class PoolStore {
         if let job = nextJob(usageMinimumAge: usageMinimumAge) { await run(job) }
     }
 
-    /// Plan checks come first, since an account without a known plan can't be weighed.
+    /// A login of another provider that was never read goes first: it needs one request to show
+    /// anything, and waiting out a pool of Claude logins' first reads and plan checks took ten minutes.
+    /// An unread Claude login gets its first Fable reading before its plan check.
+    /// Other plan checks come first, since an account without a known plan can't be weighed.
     private func nextJob(usageMinimumAge: TimeInterval) -> Job? {
         let now = Date.now
-        if let planCheck = planCheckDue(now: now) { return planCheck }
         let reads = eligibleReads(minimumAge: usageMinimumAge, now: now)
+        if let name = unreadLogins(now: now).first { return .call(name) }
+        if let planCheck = planCheckDue(now: now) {
+            if case let .planCall(name) = planCheck,
+               let index = proxyFiles[name]?.authIndex, remoteFableReadings[index]?.date == .distantPast,
+               let state = reads["call:" + name], state.lastAttempt == nil,
+               state.retryNotBefore.map({ $0 <= now }) ?? true {
+                return .call(name)
+            }
+            return planCheck
+        }
         return RefreshPlan.nextAccount(in: reads, minimumAge: usageMinimumAge, now: now).map(Self.job)
+    }
+
+    /// Logins of providers other than Claude that this launch hasn't tried yet, by auth file name.
+    private func unreadLogins(now: Date) -> [String] {
+        proxyFiles.values.filter { file in
+            file.provider != ClaudeProvider().proxyName && !file.isDisabled
+                && callStates[file.name]?.lastAttempt == nil
+                && isCallEligible(file.name, minimumAge: 0, now: now)
+        }
+        .map(\.name)
+        .sorted()
+    }
+
+    /// The panel opened on rows with nothing in them: reads those logins now, one after another,
+    /// rather than a minute apart. Each is tried once this way; the queue has it from then on.
+    func readUnreadLogins() async {
+        for name in unreadLogins(now: .now) {
+            guard !Task.isCancelled else { return }
+            await readThroughProxy(name, kind: .usage, chosenAt: .now)
+            recompute()
+        }
     }
 
     /// The wake's one read, if any. Never a plan check: the loop gets to those within the minute.
@@ -534,7 +580,7 @@ final class PoolStore {
 
     /// Claude usage reads and api-call reads share one queue: the account tried longest ago goes first.
     private func eligibleReads(minimumAge: TimeInterval, now: Date) -> [String: FetchState] {
-        var eligible = Dictionary(uniqueKeysWithValues: usageStates.filter { isUsageEligible($0.key, now: now) }.map { ("usage:" + $0.key, $0.value) })
+        var eligible = Dictionary(uniqueKeysWithValues: usageStates.filter { isUsageEligible($0.key) }.map { ("usage:" + $0.key, $0.value) })
         for (name, callState) in callStates where isCallEligible(name, minimumAge: minimumAge, now: now) {
             eligible["call:" + name] = callState
         }
@@ -545,14 +591,15 @@ final class PoolStore {
         key.hasPrefix("call:") ? .call(String(key.dropFirst(5))) : .usage(String(key.dropFirst(6)))
     }
 
-    /// Idle logins with a usage call, each read at most every five minutes whatever asks;
+    /// Idle logins and enabled Claude logins with a usage call, each read at most every five minutes;
     /// retired ones are re-read daily, ended ones after the confirmation interval, Meta at most hourly.
     private func isCallEligible(_ name: String, minimumAge: TimeInterval, now: Date) -> Bool {
         guard connection.endpoint != nil, proxyReadAt != nil, let file = proxyFiles[name],
               let provider = Providers.named(file.provider), provider.usageCall(for: file) != nil,
-              !file.isDisabled || retired.contains(name),
-              !ReadingChoice.hasFreshSignals(file.quota, now: now)
+              !file.isDisabled || retired.contains(name)
         else { return false }
+        let needsFableReading = file.provider == ClaudeProvider().proxyName && !file.isDisabled
+        guard needsFableReading || !ReadingChoice.hasFreshSignals(file.quota, now: now) else { return false }
         guard let last = callStates[name]?.lastAttempt else { return true }
         let age = if file.isDisabled {
             ProfilePlan.retiredInterval
@@ -564,10 +611,10 @@ final class PoolStore {
         return now.timeIntervalSince(last) >= age
     }
 
-    /// Idle, paying, enabled accounts: the proxy has no recent headers for them.
-    private func isUsageEligible(_ email: String, now: Date) -> Bool {
+    /// Enabled Claude accounts need usage calls for Fable even while general quota headers are fresh.
+    private func isUsageEligible(_ email: String) -> Bool {
         guard let account = accounts[email], !isDisabled(account), case .paid = plans[email]?.value else { return false }
-        return !ReadingChoice.hasFreshSignals(signals(for: account), now: now)
+        return true
     }
 
     private func run(_ job: Job) async {
@@ -608,8 +655,8 @@ final class PoolStore {
         usageStates[email]?.lastOutcome = result.outcome
         diagnostics.record("\(diagnosticLabel(email: email)) usage: \(result.outcome.rawValue)")
         switch result {
-        case let .success(limits, cacheData):
-            usageReadings[email] = DatedLimits(limits: limits, date: .now)
+        case let .success(reading, cacheData):
+            usageReadings[email] = reading
             usageStates[email]?.failures = 0
             usageStates[email]?.retryNotBefore = nil
             writtenCaches[email] = cacheData
@@ -661,11 +708,23 @@ final class PoolStore {
         let parse = kind == .usage ? provider.readUsageCall : provider.readPlanCall
         let outcome = await proxy.apiCall(call, endpoint)
             .map { CallOutcome.read(proxyStatus: $0.status, body: $0.body, now: .now, parse: parse) } ?? .failed
+        guard connection.endpoint?.baseURL == endpoint.baseURL, proxyFiles[name]?.authIndex == file.authIndex else { return }
         self[keyPath: states][name]?.lastOutcome = outcome.requestOutcome
         diagnostics.record("\(diagnosticLabel(provider: file.provider, name: name)) \(kind == .usage ? "usage" : "plan"): \(outcome.requestOutcome.rawValue)")
         switch outcome {
         case let .reading(reading):
-            if let limits = reading.limits { callReadings[name] = DatedLimits(limits: limits, date: .now) }
+            if let limits = reading.limits {
+                let date = Date.now
+                callReadings[name] = DatedLimits(limits: limits, date: date)
+                if file.provider == ClaudeProvider().proxyName, let index = file.authIndex {
+                    let fable = limits.filter(\.isFableWeekly)
+                    remoteFableReadings[index] = DatedLimits(limits: fable, date: date)
+                    remoteFableReadings[index]?.manualResets = reading.manualResets
+                    if savesStatus {
+                        EbbPaths.writeCache(UsageLimit.encodeList(fable), to: EbbPaths.remoteFableCache(proxy: endpoint.baseURL, authIndex: index), date: date)
+                    }
+                }
+            }
             if let plan = reading.planName { callPlans[name] = plan }
             rejectedTokens.remove(name)
             self[keyPath: states][name]?.failures = 0
@@ -841,6 +900,7 @@ final class PoolStore {
         for name in planCallable where callPlanStates[name] == nil {
             callPlanStates[name] = FetchState()
         }
+        loadRemoteFableCaches()
         guard !proxyFiles.isEmpty else { return }
         callStates = callStates.filter { callable.contains($0.key) }
         callPlanStates = callPlanStates.filter { planCallable.contains($0.key) }
@@ -848,6 +908,26 @@ final class PoolStore {
         callPlans = callPlans.filter { callable.contains($0.key) }
         rejectedTokens = rejectedTokens.filter(callable.contains)
         endedSubscriptions = endedSubscriptions.filter(callable.contains)
+    }
+
+    /// Restore only model limits. General quota and routing still use their existing sources.
+    private func loadRemoteFableCaches() {
+        let files = listedFiles.filter { $0.provider == ClaudeProvider().proxyName && !$0.isDisabled }
+        let indexes = Set(files.compactMap(\.authIndex))
+        remoteFableReadings = remoteFableReadings.filter { indexes.contains($0.key) }
+        for file in files {
+            guard let index = file.authIndex, remoteFableReadings[index] == nil else { continue }
+            let url = EbbPaths.remoteFableCache(proxy: connection.baseURL, authIndex: index)
+            guard let (data, readAt) = EbbPaths.readCache(url),
+                  Date.now.timeIntervalSince(readAt) < ReadingChoice.usageLifetime,
+                  let limits = try? UsageLimit.decodeList(from: data)
+            else {
+                remoteFableReadings[index] = DatedLimits(limits: [], date: .distantPast)
+                continue
+            }
+            remoteFableReadings[index] = DatedLimits(limits: limits.filter(\.isFableWeekly), date: readAt)
+            if callStates[file.name]?.lastAttempt == nil { callStates[file.name]?.lastAttempt = readAt }
+        }
     }
 
     /// Seeds from the cache so a relaunch shows numbers at once
@@ -1045,22 +1125,29 @@ final class PoolStore {
             }
             let reading = readingSource(for: account, at: now)
             let limits = reading?.reading.limits ?? []
-            let free = { (kind: UsageLimit.Kind) in limits.first { $0.kind == kind }.map { 100 - $0.used(at: now) } }
+            let session = limits.first { $0.kind == .session }
+            let weekly = limits.first { $0.kind == .weeklyAll }
             let isCounted = reading?.isFresh == true && plan.map { if case .paid = $0 { true } else { false } } == true
             return AccountDetail(
                 email: account.email,
                 plan: plan,
                 status: isCounted ? .active : .stale,
-                sessionFree: reading == nil ? nil : free(.session) ?? 100,
-                weeklyFree: free(.weeklyAll),
+                sessionFree: reading == nil ? nil : session.map { 100 - $0.used(at: now) } ?? 100,
+                sessionResetsAt: session?.resetsAt,
+                weeklyFree: weekly.map { 100 - $0.used(at: now) },
+                weeklyResetsAt: weekly?.resetsAt,
                 share: shares[account.email],
                 readAt: reading?.reading.date,
+                healthMessage: proxyFiles[account.name]?.health.message,
+                proxyHealth: proxyFiles[account.name]?.health.state,
                 extraUsage: proxyFiles[account.name]?.extraUsage(at: now),
                 // A cooldown seen before the proxy went down says nothing about it now.
                 isStuckInCooldown: proxyReadAt == nil ? false : proxyFiles[account.name].map {
                     StuckCooldown.isStuck(health: $0.health, usage: usageReadings[account.email], signalsObservedAt: $0.signalsObservedAt, now: now)
                 } ?? false,
-                authIndex: proxyFiles[account.name]?.authIndex
+                authIndex: proxyFiles[account.name]?.authIndex,
+                manualReading: usageReadings[account.email],
+                fableWeekly: usageReadings[account.email]?.limits.first(where: \.isFableWeekly)
             )
         }
         let userDisabled = disabledByUser.map { AccountDetail(email: $0.email, plan: plans[$0.email]?.value, status: .disabledByUser) }
@@ -1096,23 +1183,92 @@ final class PoolStore {
                 return AccountDetail(email: file.displayName, plan: plan, status: .limitsUnavailable, provider: file.provider, fileName: file.name, planTitle: title)
             }
             let limits = reading?.reading.limits ?? []
-            let free = { (kind: UsageLimit.Kind) in limits.first { $0.kind == kind }.map { 100 - $0.used(at: now) } }
+            let session = limits.first { $0.kind == .session }
+            let weekly = limits.first { $0.kind == .weeklyAll }
             let isCounted = reading?.isFresh == true && plan.weight.isPositive
+            let fable = file.provider == ClaudeProvider().proxyName
+                ? file.authIndex.flatMap { remoteFableReadings[$0] } : nil
             return AccountDetail(
                 email: file.displayName,
                 plan: plan,
                 status: isCounted ? .active : .stale,
-                sessionFree: reading == nil ? nil : free(.session) ?? 100,
-                weeklyFree: free(.weeklyAll),
+                sessionFree: reading == nil ? nil : session.map { 100 - $0.used(at: now) } ?? 100,
+                sessionResetsAt: session?.resetsAt,
+                weeklyFree: weekly.map { 100 - $0.used(at: now) },
+                weeklyResetsAt: weekly?.resetsAt,
                 share: shares[file.name],
                 readAt: reading?.reading.date,
                 provider: file.provider,
                 fileName: file.name,
                 planTitle: title,
+                healthMessage: file.health.message,
+                proxyHealth: file.health.state,
                 extraUsage: file.extraUsage(at: now),
                 isStuckInCooldown: StuckCooldown.isStuck(health: file.health, usage: callReadings[file.name], signalsObservedAt: file.signalsObservedAt, now: now),
-                authIndex: file.authIndex
+                authIndex: file.authIndex,
+                manualReading: fable,
+                fableWeekly: fable?.limits.first,
+                isWaitingForFable: fable?.date == .distantPast && !rejectedTokens.contains(file.name)
             )
         }
+    }
+}
+
+extension PoolStore {
+    // Disk caches contain limits only. Fill in the grants as soon as Accounts opens.
+    func loadResetRows() async {
+        for row in state.details where row.provider == "claude" && row.authIndex != nil {
+            guard !Task.isCancelled else { return }
+            if row.manualReading?.manualResets == nil || Date.now.timeIntervalSince(row.manualReading?.date ?? .distantPast) > Self.staleOnOpen {
+                await updateResets(row)
+            }
+        }
+    }
+
+    func updateResets(_ row: AccountDetail, using grant: ManualReset? = nil) async {
+        guard !isFixed, let index = row.authIndex, let endpoint = connection.endpoint,
+              let file = proxyFiles.values.first(where: { $0.authIndex == index && $0.provider == "claude" }),
+              !file.isDisabled, file.displayName == row.email,
+              resetBusy.insert(index).inserted else { return }
+        defer { resetBusy.remove(index) }
+        resetMessages[index] = nil
+        func matches() -> Bool {
+            connection.endpoint?.baseURL == endpoint.baseURL && connection.endpoint?.key == endpoint.key &&
+            proxyFiles[file.name]?.authIndex == index && proxyFiles[file.name]?.email == file.email &&
+            proxyFiles[file.name]?.isDisabled == false
+        }
+        let service = ResetService { [self] call in
+            guard matches() else { return nil }
+            return ResetService.unwrap(await proxy.apiCall(call, endpoint))
+        }
+        let outcome: ResetService.Result?
+        if let grant {
+            resetApplying.insert(index)
+            outcome = await service.redeem(grant, file: file)
+            resetApplying.remove(index)
+        } else {
+            outcome = nil
+        }
+        guard matches() else { return }
+        let reading = await service.usage(file)
+        guard matches() else { return }
+        resetMessages[index] = outcome?.message
+        guard let reading, let limits = reading.limits, let grants = reading.manualResets else {
+            remoteFableReadings[index]?.manualResets = nil
+            usageReadings[row.email]?.manualResets = nil
+            recompute()
+            return
+        }
+        var fresh = DatedLimits(limits: limits, date: .now)
+        fresh.manualResets = grants
+        if connection.isRemote {
+            callReadings[file.name] = fresh
+            fresh.limits = limits.filter(\.isFableWeekly)
+            remoteFableReadings[index] = fresh
+            callStates[file.name, default: FetchState()].lastAttempt = fresh.date
+        } else {
+            usageReadings[row.email] = fresh
+        }
+        recompute()
     }
 }

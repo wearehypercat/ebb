@@ -2,6 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>On hold</key>
+	<string>Em espera</string>
+	<key>No manual resets</key>
+	<string>Nenhuma redefinição manual</string>
+	<key>Manual resets need refresh</key>
+	<string>Atualize as redefinições manuais</string>
+	<key>Manual resets unavailable</key>
+	<string>Redefinições manuais indisponíveis</string>
+	<key>Available</key>
+	<string>Disponível</string>
 	<key>%@ Five wrong keys lock this Mac out for 30 minutes.</key>
 	<string>%@ Cinco chaves erradas bloqueiam este Mac por 30 minutos.</string>
 	<key>%@ is another program</key>
@@ -20,6 +30,8 @@
 	<string>há %lld min</string>
 	<key>%lld s ago</key>
 	<string>há %lld s</string>
+	<key>%lld%% left</key>
+	<string>%lld%% restante</string>
 	<key>+%lld%% %@</key>
 	<string>+%1$lld%% %2$@</string>
 	<key>+%lld%% · %@</key>
@@ -38,6 +50,8 @@
 	<string>Adicionar App</string>
 	<key>Address</key>
 	<string>Endereço</string>
+	<key>All accounts</key>
+	<string>Todas as contas</string>
 	<key>Always</key>
 	<string>Sempre</string>
 	<key>Balance new sessions by remaining capacity</key>
@@ -118,6 +132,8 @@
 	<string>O item do Ebb na barra de menus está oculto agora. Escolha quando ele aparece nos Ajustes do Ebb.</string>
 	<key>Enter the management key</key>
 	<string>Digite a chave de gestão</string>
+	<key>Fable weekly</key>
+	<string>Fable semanal</string>
 	<key>Failing</key>
 	<string>Falhando</string>
 	<key>Failing: %@</key>
@@ -234,6 +250,8 @@
 	<string>Abrir Painel do Proxy</string>
 	<key>Opens Ebb's panel from the menu bar.</key>
 	<string>Abre o painel do Ebb na barra de menus.</string>
+	<key>Operational</key>
+	<string>Operacional</string>
 	<key>Other ways to install</key>
 	<string>Outras formas de instalar</string>
 	<key>Out of Date</key>
@@ -254,6 +272,8 @@
 	<string>Alertas de cota</string>
 	<key>Pool alerts: when a 5-hour pool is about to run out at the current pace, when weekly capacity comes back, once per weekly reset when a meaningful share is about to reset unused, and when an account joins the pool, leaves it because its plan ended, or comes back. Provider incidents: when Claude's or OpenAI's status page reports a problem with what your pools run on.</key>
 	<string>Alertas de cota: quando uma cota de 5 horas está prestes a acabar no ritmo atual, quando a capacidade semanal volta, uma vez por renovação semanal quando uma parte relevante está prestes a expirar sem uso, e quando uma conta entra na cota, sai dela porque o plano acabou ou volta. Incidentes do provedor: quando a página de status da Claude ou da OpenAI informa um problema no que suas cotas dependem.</string>
+	<key>Pool usage</key>
+	<string>Uso dos provedores</string>
 	<key>Prints the pools in Terminal and in Claude Code's status line, from numbers Ebb already has. Installs into /usr/local/bin if you can write to it, otherwise ~/.local/bin, so no admin password is needed.</key>
 	<string>Mostra as cotas no Terminal e na linha de status do Claude Code, a partir dos números que o Ebb já tem. Instala em /usr/local/bin se você puder gravar lá; senão em ~/.local/bin, sem precisar de senha de administrador.</string>
 	<key>Provider</key>
@@ -266,6 +286,8 @@
 	<string>Proxy inacessível</string>
 	<key>Quit Ebb</key>
 	<string>Encerrar Ebb</string>
+	<key>Quota left</key>
+	<string>Cota restante</string>
 	<key>Refresh</key>
 	<string>Atualizar</string>
 	<key>Reinstall Command Line Tool</key>
@@ -276,12 +298,24 @@
 	<string>Proxy Remoto</string>
 	<key>Remove App</key>
 	<string>Remover App</string>
+	<key>Reset time unavailable</key>
+	<string>Horário indisponível</string>
+	<key>Week resets %@</key>
+	<string>Semana renova %@</string>
+	<key>Fable resets %@</key>
+	<string>Fable renova %@</string>
+	<key>Resets %@</key>
+	<string>Renova %@</string>
 	<key>Restore Defaults</key>
 	<string>Restaurar Padrões</string>
+	<key>Retired</key>
+	<string>Desativada pelo Ebb</string>
 	<key>Retired by Ebb: its plan isn't active</key>
 	<string>Aposentada pelo Ebb: o plano não está ativo</string>
 	<key>Retry %@</key>
 	<string>Nova tentativa %@</string>
+	<key>Route</key>
+	<string>Rota</string>
 	<key>Routing</key>
 	<string>Roteamento</string>
 	<key>Runs brew services start %@, which also starts it at login.</key>
@@ -294,6 +328,8 @@
 	<string>Parc.</string>
 	<key>Share of new threads the proxy sends to each account</key>
 	<string>Parcela das novas conversas que o proxy envia a cada conta</string>
+	<key>Share of new threads within %@</key>
+	<string>Parcela das novas conversas em %@</string>
 	<key>Short Window</key>
 	<string>Janela Curta</string>
 	<key>Short Window Left (%)</key>
@@ -360,6 +396,8 @@
 	<string>Usar Round Robin Ponderado</string>
 	<key>Version</key>
 	<string>Versão</string>
+	<key>Waiting for updated usage</key>
+	<string>Aguardando atualização</string>
 	<key>Week</key>
 	<string>Sem.</string>
 	<key>Weekly</key>

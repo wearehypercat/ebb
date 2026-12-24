@@ -2,6 +2,7 @@ import Foundation
 
 /// Limits read at a known time.
 public struct DatedLimits: Sendable, Equatable {
+    public var manualResets: [ManualReset]?
     public var limits: [UsageLimit]
     public var date: Date
 

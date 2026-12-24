@@ -6,4 +6,8 @@ The provider logos in the accounts list (Claude, Google Gemini, Kimi, Meta and Q
 
 Provider names and logos are trademarks of their owners, used only to identify which service an account belongs to.
 
-Simple Icons has no logo for Codex, Devin, Antigravity, Vertex AI, AI Studio, iFlow or Grok, so those get a two-letter tile that Ebb draws itself.
+## Provider artwork
+
+The Codex icons come from the OpenAI ChatGPT macOS app. The Antigravity icon comes from [Google Antigravity Press Assets](https://antigravity.google/press).
+
+Ebb displays a two-letter tile for providers without bundled artwork.
