@@ -828,6 +828,8 @@ private enum AccountColumns {
     static let quota: CGFloat = 42
     static let reset: CGFloat = 56
     static let dot: CGFloat = 14
+    /// Sets the header's text in from its band, and the rows' dots under it.
+    static let inset: CGFloat = 8
     /// A model name, the same in every language.
     static let fable = "Fable"
 }
@@ -837,6 +839,8 @@ private struct AccountGroupHeader: View {
     let provider: String
     let showsQuotas: Bool
     let showsFable: Bool
+
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(spacing: 0) {
@@ -857,6 +861,15 @@ private struct AccountGroupHeader: View {
             }
         }
         .font(.caption)
+        .padding(.leading, AccountColumns.inset)
+        .padding(.vertical, 5)
+        .background {
+            // Strongest behind the name and fading toward the numbers, so the column titles stay easy to read.
+            let tint = ProviderDisplay.tint(provider)
+            let strength = contrast == .increased ? 1.5 : 1
+            RoundedRectangle(cornerRadius: 6)
+                .fill(LinearGradient(colors: [tint.opacity(0.34 * strength), tint.opacity(0.12 * strength)], startPoint: .leading, endPoint: .trailing))
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ProviderDisplay.title(provider))
         .accessibilityAddTraits(.isHeader)
@@ -877,7 +890,7 @@ private struct AccountRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 0) {
-                identity
+                identity.padding(.leading, AccountColumns.inset)
                 Spacer(minLength: 4)
                 if note == nil {
                     quotas
@@ -899,7 +912,7 @@ private struct AccountRow: View {
                     }
                 } else if let outcome {
                     ResetOutcomeLine(outcome: outcome)
-                        .padding(.leading, AccountColumns.dot)
+                        .padding(.leading, AccountColumns.inset + AccountColumns.dot)
                         .id(index)
                 }
             }

@@ -16,6 +16,16 @@ enum ProviderDisplay {
         Providers.named(provider)?.title ?? healthOnlyTitles[provider] ?? provider
     }
 
+    /// A colour close to the provider's logo, and unlike the others', for its band in the accounts list; grey for the rest.
+    static func tint(_ provider: String) -> Color {
+        switch provider {
+        case "claude": Color(.sRGB, red: 0.85, green: 0.47, blue: 0.34)
+        case "codex": Color(.sRGB, red: 0.45, green: 0.42, blue: 0.98)
+        case "antigravity": Color(.sRGB, red: 0.10, green: 0.66, blue: 0.72)
+        default: .gray
+        }
+    }
+
     static func shortWindow(_ provider: String?) -> ShortWindow {
         provider.flatMap(Providers.named)?.shortWindow ?? .fiveHours
     }
