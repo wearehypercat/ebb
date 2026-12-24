@@ -106,6 +106,8 @@ final class PoolStore {
     @ObservationIgnored private var remoteFableReadings: [String: DatedLimits] = [:]
     /// Claude limit resets from the latest usage read: by email when read directly, by auth file name through the proxy.
     @ObservationIgnored private var limitResets: [String: DatedLimitResets] = [:]
+    /// Launch, or the last change of proxy.
+    @ObservationIgnored private var resetReadsBeganAt = Date.now
     @ObservationIgnored private var callPlans: [String: String] = [:]
     @ObservationIgnored private var callStates: [String: FetchState] = [:]
     @ObservationIgnored private var callPlanStates: [String: FetchState] = [:]
@@ -320,6 +322,7 @@ final class PoolStore {
         remoteFableReadings = [:]
         resetMessages.removeAll()
         limitResets = [:]
+        resetReadsBeganAt = .now
         callPlans = [:]
         // A login of the same name on the other proxy starts with no evidence against its plan.
         inactiveStreaks = [:]
@@ -1105,11 +1108,12 @@ final class PoolStore {
         Task { await delivery.deliver(alerts) }
     }
 
-    /// The resets of every enabled Claude login, however it was read.
+    /// The resets of every enabled Claude login, however it was read; none until all of them have been.
     private func heldLimitResets(at now: Date) -> [LimitResets] {
-        let direct = accounts.values.filter { !isDisabled($0) }.compactMap { limitResets[$0.email]?.current(at: now) }
-        let listed = listedFiles.filter { !$0.isDisabled && $0.provider == ClaudeProvider().proxyName }.compactMap { limitResets[$0.name]?.current(at: now) }
-        return direct + listed
+        let logins = accounts.values.filter { !isDisabled($0) }.map(\.email)
+            + listedFiles.filter { !$0.isDisabled && $0.provider == ClaudeProvider().proxyName }.map(\.name)
+        guard DatedLimitResets.isSettled(logins: logins, readings: limitResets, since: resetReadsBeganAt, now: now) else { return [] }
+        return logins.compactMap { limitResets[$0]?.current(at: now) }
     }
 
     /// Every pool's logins for the membership alerts: all of them, the counted ones by plan, and Ebb's retirements.

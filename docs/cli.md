@@ -27,7 +27,7 @@ Codex
 Updated 1m ago.
 ```
 
-`Resets` counts the Claude limit resets the pool's logins hold and can still use, and says when the first ones expire. The line is left out when there are none, or when Ebb hasn't read them yet.
+`Resets` counts the Claude limit resets the pool's logins hold and can still use, and says when the first ones expire. The line is left out when there are none, or until Ebb has read every Claude login, which takes a few minutes after it starts.
 
 The words are always English; the clock follows your Mac's language and 12- or 24-hour setting, so the same refill reads `at 8:05 PM` on a US English Mac. `--json` always writes ISO 8601.
 

@@ -83,6 +83,14 @@ public struct DatedLimitResets: Sendable, Equatable {
         now.timeIntervalSince(readAt) < Self.lifetime ? resets : nil
     }
 
+    /// Logins are read one at a time after a launch, so until each has answered a count is too low to
+    /// announce. One that never answers holds it up only this long.
+    static let settleTime: TimeInterval = 15 * 60
+
+    public static func isSettled(logins: [String], readings: [String: DatedLimitResets], since start: Date, now: Date) -> Bool {
+        logins.allSatisfy { readings[$0] != nil } || now.timeIntervalSince(start) >= settleTime
+    }
+
     public static func isReadDue(_ reading: DatedLimitResets?, now: Date) -> Bool {
         reading.map { now.timeIntervalSince($0.readAt) >= readInterval } ?? true
     }

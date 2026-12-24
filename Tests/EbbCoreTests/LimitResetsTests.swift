@@ -46,6 +46,19 @@ private func grant(_ id: String = "launch", left: Int = 1, endsIn days: Double) 
         #expect(DatedLimitResets(resets: held, readAt: now - 13 * 3600).current(at: now) == nil)
     }
 
+    /// After a launch the first login read would otherwise announce "1 reset" for a pool that holds five.
+    @Test func aCountWaitsForEveryLoginButNotForever() {
+        let read = ["a": DatedLimitResets(resets: resets(grant(endsIn: 1)), readAt: now)]
+        func settled(_ logins: [String], after minutes: Double) -> Bool {
+            DatedLimitResets.isSettled(logins: logins, readings: read, since: now, now: now + minutes * 60)
+        }
+        #expect(!settled(["a", "b"], after: 5))
+        #expect(settled(["a"], after: 5))
+        #expect(settled(["a", "b"], after: 15))
+        // A login whose answer had no reset block was still read.
+        #expect(DatedLimitResets.isSettled(logins: ["c"], readings: ["c": DatedLimitResets(resets: nil, readAt: now)], since: now, now: now))
+    }
+
     @Test func spentAndExpiredResetsDontCount() {
         let held = resets(grant("spent", left: 0, endsIn: 30), grant("expired", endsIn: -1), grant("live", left: 2, endsIn: 3))
         #expect(held.count(at: now) == 2)
