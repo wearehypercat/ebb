@@ -688,7 +688,7 @@ private struct AccountsDisclosure: View {
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovering)
         .accessibilityLabel(isExpanded ? String(localized: "Hide accounts") : String(localized: "Show accounts"))
-        .accessibilityValue(limitResets > 0 ? "\(count.formatted()), \(LimitResetText.count(limitResets))" : count.formatted())
+        .accessibilityValue([count.formatted(), limitResets > 0 ? LimitResetText.count(limitResets) : nil].compactMap(\.self).joined(separator: ", "))
     }
 }
 
@@ -1296,6 +1296,9 @@ private struct ResetOutcomeLine: View {
         case applying, used(String), problem(String)
     }
 
+    /// Where a reset can always be spent, whatever Anthropic lets this login do from here.
+    static let usagePage = URL(string: "https://claude.ai/settings/usage")!
+
     let outcome: Outcome
 
     var body: some View {
@@ -1309,11 +1312,16 @@ private struct ResetOutcomeLine: View {
             case let .problem(message):
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 Text(verbatim: message)
+                Spacer(minLength: 4)
+                Link("Use on claude.ai", destination: Self.usagePage)
+                    .foregroundStyle(Color.accentColor)
+                    .fixedSize()
+                    .help("Opens Settings → Usage on claude.ai. Sign in there as the account whose reset you want to use.")
             }
         }
         .font(.caption)
         .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

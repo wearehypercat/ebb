@@ -89,6 +89,22 @@ private let pools = PoolStatus(
         """)
     }
 
+    @Test func namesTheResetsHeldAndWhenTheFirstExpire() {
+        func line(_ held: [HeldReset]?, at date: Date = now) -> String? {
+            var status = pools
+            status.providers[0].limitResets = held
+            return StatusReport.text(status, now: date, timeZone: utc, locale: english).split(separator: "\n").map(String.init).first { $0.contains("Resets") }
+        }
+        #expect(line([HeldReset(count: 5, expiresAt: at(120))]) == "  Resets  5 left  expire at 9:34\u{202F}PM")
+        #expect(line([HeldReset(count: 1, expiresAt: at(120))]) == "  Resets  1 left  expires at 9:34\u{202F}PM")
+        let mixed = [HeldReset(count: 5, expiresAt: at(120)), HeldReset(count: 4, expiresAt: at(60 * 24 * 60))]
+        #expect(line(mixed) == "  Resets  9 left  first 5 expire at 9:34\u{202F}PM")
+        #expect(line(mixed, at: at(121)) == "  Resets  4 left  expire Dec 25")
+        #expect(line([HeldReset(count: 2, expiresAt: nil)]) == "  Resets  2 left")
+        #expect(line([]) == nil)
+        #expect(line(nil) == nil)
+    }
+
     @Test func oldNumbersSayWhyTheyMayBeOutOfDate() {
         let text = StatusReport.text(pools, now: at(130), timeZone: utc, locale: english)
         #expect(text.hasPrefix("Claude (last read 2h 10m ago)\n"))
@@ -106,6 +122,18 @@ private let pools = PoolStatus(
 @Suite(.hangLimit) struct StatusJSONTests {
     private func object(_ status: PoolStatus, now: Date) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: StatusReport.json(status, now: now)) as? [String: Any])
+    }
+
+    @Test func carriesTheResetsHeldOrNullWhenUnread() throws {
+        var status = pools
+        status.providers[0].limitResets = [HeldReset(count: 5, expiresAt: at(120)), HeldReset(count: 4, expiresAt: nil)]
+        status.providers[1].limitResets = []
+        let pools = try #require(object(status, now: at(1))["providers"] as? [[String: Any]])
+        let held = try #require(pools[0]["limit_resets"] as? [String: Any])
+        #expect(held["left"] as? Int == 9)
+        #expect(held["next_expiry"] as? String == "2026-10-26T21:34:00Z")
+        #expect((pools[1]["limit_resets"] as? [String: Any])?["left"] as? Int == 0)
+        #expect(pools[2]["limit_resets"] is NSNull)
     }
 
     @Test func carriesTheDocumentedTopLevelFields() throws {

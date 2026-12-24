@@ -1,6 +1,6 @@
 # The `ebb` command
 
-`ebb` prints the pools Ebb shows in the menu bar. It reads the status file the app saves at `~/Library/Application Support/Ebb/status.json` and makes no network calls, so it costs nothing to run as often as you like. Only `--uninstall-data` changes anything. The file holds pool percentages and reset times only: no account names, emails or tokens.
+`ebb` prints the pools Ebb shows in the menu bar. It reads the status file the app saves at `~/Library/Application Support/Ebb/status.json` and makes no network calls, so it costs nothing to run as often as you like. Only `--uninstall-data` changes anything. The file holds pool percentages, reset times and limit reset counts only: no account names, emails or tokens.
 
 Install it from Settings → General → Command Line Tool. Ebb links `Ebb.app/Contents/Helpers/ebb` into `/usr/local/bin` when you can write to it, or else into `~/.local/bin`, so no admin password is needed.
 
@@ -20,11 +20,14 @@ ebb --uninstall-data [--yes]
 Claude (menu bar)
   5-hour  88% left  +12% at 20:05
   Weekly  45% left  +30% Tue 22:00
+  Resets  2 left  expire at 23:59
 Codex
   5-hour  15% left
   Weekly  63% left
 Updated 1m ago.
 ```
+
+`Resets` counts the Claude limit resets the pool's logins hold and can still use, and says when the first ones expire. The line is left out when there are none, or when Ebb hasn't read them yet.
 
 The words are always English; the clock follows your Mac's language and 12- or 24-hour setting, so the same refill reads `at 8:05 PM` on a US English Mac. `--json` always writes ISO 8601.
 
@@ -71,7 +74,8 @@ It prints what it found and asks you to type `yes`; `--yes` skips the question, 
         "name": "Weekly",
         "free_percent": 45,
         "next_refill": null
-      }
+      },
+      "limit_resets": { "left": 2, "next_expiry": "2026-10-26T23:59:00Z" }
     }
   ]
 }
@@ -94,6 +98,7 @@ It prints what it found and asks you to type `yes`; `--yes` skips the question, 
 | `….name` | string | Display name: `5-hour`, `Daily` or `Weekly`. |
 | `….free_percent` | integer | Plan-weighted share of the window still free, 0–100. |
 | `….next_refill` | object or null | The next reset that gives back at least a whole point: `at` (ISO 8601) and `gain_percent` (whole pool points). |
+| `providers[].limit_resets` | object or null | Limit resets the logins hold: `left` (integer) and `next_expiry` (ISO 8601, or null without one). `null` when Ebb has no reading of them. |
 
 With `--provider`, `providers` holds that one pool.
 

@@ -29,7 +29,7 @@ public struct PoolStatus: Sendable, Equatable, Codable {
 
     /// The pools of `providers`, in that order; one without a summary is left out.
     /// `readAt` is each pool's newest reading, as the menu bar judges staleness.
-    public init(summaries: [String: PoolSummary], providers: [String], readAt: [String: Date], menuBarProvider: String?, updatedAt: Date) {
+    public init(summaries: [String: PoolSummary], providers: [String], readAt: [String: Date], limitResets: [String: [LimitResets]] = [:], menuBarProvider: String?, updatedAt: Date) {
         let statuses = providers.compactMap { id -> ProviderStatus? in
             guard let summary = summaries[id] else { return nil }
             let provider = Providers.named(id)
@@ -40,7 +40,8 @@ public struct PoolStatus: Sendable, Equatable, Codable {
                 session: WindowStatus(freePercent: summary.session.freePercent, resets: summary.session.resets),
                 weekly: WindowStatus(freePercent: summary.weekly.freePercent, resets: summary.weekly.resets),
                 isPartial: summary.isPartial,
-                readAt: readAt[id]
+                readAt: readAt[id],
+                limitResets: limitResets[id].map { HeldReset.pooled($0, at: updatedAt) }
             )
         }
         self.init(updatedAt: updatedAt, menuBarProvider: menuBarProvider, providers: statuses)
@@ -98,8 +99,10 @@ public struct ProviderStatus: Sendable, Equatable, Codable {
     public var isPartial: Bool
     /// The newest reading behind the numbers; `nil` while the proxy doesn't answer and nothing else was read.
     public var readAt: Date?
+    /// Limit resets the pool's logins hold, soonest expiry first; `nil` when none of them could be read.
+    public var limitResets: [HeldReset]?
 
-    public init(id: String, title: String, shortWindow: ShortWindow, session: WindowStatus, weekly: WindowStatus, isPartial: Bool, readAt: Date?) {
+    public init(id: String, title: String, shortWindow: ShortWindow, session: WindowStatus, weekly: WindowStatus, isPartial: Bool, readAt: Date?, limitResets: [HeldReset]? = nil) {
         self.id = id
         self.title = title
         self.shortWindow = shortWindow
@@ -107,11 +110,34 @@ public struct ProviderStatus: Sendable, Equatable, Codable {
         self.weekly = weekly
         self.isPartial = isPartial
         self.readAt = readAt
+        self.limitResets = limitResets
+    }
+
+    /// Those that haven't expired by `date`.
+    public func limitResets(at date: Date) -> [HeldReset]? {
+        limitResets?.filter { $0.expiresAt.map { $0 > date } ?? true }
     }
 
     /// No reading, or none for over `MenuBarItem.staleAfter`: the menu bar dims for the same.
     public func isStale(at now: Date) -> Bool {
         readAt.map { now.timeIntervalSince($0) > MenuBarItem.staleAfter } ?? true
+    }
+}
+
+/// Limit resets that expire together, whichever logins hold them.
+public struct HeldReset: Sendable, Equatable, Codable {
+    public var count: Int
+    public var expiresAt: Date?
+
+    public init(count: Int, expiresAt: Date?) {
+        self.count = count
+        self.expiresAt = expiresAt
+    }
+
+    static func pooled(_ resets: [LimitResets], at now: Date) -> [HeldReset] {
+        Dictionary(grouping: resets.flatMap { $0.available(at: now) }, by: \.endsAt)
+            .map { HeldReset(count: $1.reduce(0) { $0 + $1.resetsLeft }, expiresAt: $0) }
+            .sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
     }
 }
 

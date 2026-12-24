@@ -38,6 +38,7 @@ public enum StatusReport {
                 }
                 lines.append(line)
             }
+            if let line = resetLine(pool, now: now, timeZone: timeZone, locale: locale) { lines.append(line) }
         }
         var updated = "Updated \(RefillText.until(now, now: status.updatedAt, locale: english)) ago."
         if status.isStale(at: now) { updated += " Ebb may have quit, or its menu bar item is hidden." }
@@ -45,11 +46,28 @@ public enum StatusReport {
         return lines.joined(separator: "\n")
     }
 
+    /// "  Resets  5 left  expire at 11:59 PM"; nothing without a reset to use.
+    private static func resetLine(_ pool: ProviderStatus, now: Date, timeZone: TimeZone, locale: Locale) -> String? {
+        guard let held = pool.limitResets(at: now), let first = held.first else { return nil }
+        let line = "  Resets  \(held.reduce(0) { $0 + $1.count }) left"
+        guard let expiry = first.expiresAt else { return line }
+        // A weekday alone would be ambiguous more than a week out.
+        let deadline = expiry.timeIntervalSince(now) < 6 * 24 * 60 * 60
+            ? moment(expiry, now: now, timeZone: timeZone, locale: locale)
+            : ClockText.day(expiry, locale: locale, timeZone: timeZone)
+        return line + "  \(held.count > 1 ? "first \(first.count) expire\(first.count == 1 ? "s" : "")" : "expire\(first.count == 1 ? "s" : "")") \(deadline)"
+    }
+
     /// The schema in docs/cli.md. Fields are only ever added; a breaking change bumps `schema_version`.
     public static func json(_ status: PoolStatus, now: Date) -> Data {
         func window(_ kind: String, _ name: String, _ window: WindowStatus) -> [String: Any] {
             let refill = window.nextRefill(at: now).map { ["at": $0.date.formatted(.iso8601), "gain_percent": whole($0.gain)] as [String: Any] }
             return ["kind": kind, "name": name, "free_percent": whole(window.free(at: now)), "next_refill": refill ?? NSNull()]
+        }
+        func resets(_ pool: ProviderStatus) -> Any {
+            guard let held = pool.limitResets(at: now) else { return NSNull() }
+            return ["left": held.reduce(0) { $0 + $1.count },
+                    "next_expiry": held.first?.expiresAt?.formatted(.iso8601) ?? NSNull()] as [String: Any]
         }
         let object: [String: Any] = [
             "schema_version": 1,
@@ -66,6 +84,7 @@ public enum StatusReport {
                     "is_stale": pool.isStale(at: now),
                     "short_window": window(pool.shortWindow.jsonKind, pool.shortWindow.title(locale: english), pool.session),
                     "weekly": window("weekly", "Weekly", pool.weekly),
+                    "limit_resets": resets(pool),
                 ]
             },
         ]

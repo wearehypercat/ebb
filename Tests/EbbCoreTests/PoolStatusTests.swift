@@ -88,6 +88,21 @@ private func temporaryFile() -> URL {
         #expect(status.providers[0].readAt == nil)
     }
 
+    @Test func resetsOfEveryLoginArePooledByExpiry() {
+        func held(_ left: Int, _ minutes: Double) -> LimitResets { LimitResets(grants: [.init(id: "g", label: nil, resetsLeft: left, endsAt: at(minutes))]) }
+        let status = PoolStatus(
+            summaries: ["claude": summary(session: 88, weekly: 45)], providers: ["claude"], readAt: [:],
+            limitResets: ["claude": [held(1, 90), held(1, 30), held(2, 30), held(1, -5)]], menuBarProvider: nil, updatedAt: now
+        )
+        #expect(status.providers[0].limitResets == [HeldReset(count: 3, expiresAt: at(30)), HeldReset(count: 1, expiresAt: at(90))])
+    }
+
+    /// The command can be newer than the app that wrote the file.
+    @Test func aFileFromBeforeResetsStillReads() throws {
+        let old = #"{"id":"claude","title":"Claude","shortWindow":"fiveHours","session":{"freePercent":1,"resets":[]},"weekly":{"freePercent":1,"resets":[]},"isPartial":false}"#
+        #expect(try JSONDecoder().decode(ProviderStatus.self, from: Data(old.utf8)).limitResets == nil)
+    }
+
     @Test func aProviderWithoutASummaryIsLeftOut() {
         let status = PoolStatus(summaries: ["claude": summary(session: 88, weekly: 45)], providers: ["codex", "claude"], readAt: [:], menuBarProvider: nil, updatedAt: now)
         #expect(status.providers.map(\.id) == ["claude"])

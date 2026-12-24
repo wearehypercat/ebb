@@ -1038,7 +1038,8 @@ final class PoolStore {
     private func saveStatus(at now: Date) {
         let choice = UserDefaults.standard.string(forKey: ProviderDisplay.menuBarProviderKey) ?? ""
         let readAt = Dictionary(uniqueKeysWithValues: state.providers.compactMap { provider in lastReadAt(for: provider).map { (provider, $0) } })
-        let status = PoolStatus(summaries: state.summaries, providers: state.providers, readAt: readAt, menuBarProvider: menuBarProvider(choice: choice), updatedAt: now)
+        let held = heldLimitResets(at: now)
+        let status = PoolStatus(summaries: state.summaries, providers: state.providers, readAt: readAt, limitResets: held.isEmpty ? [:] : [ClaudeProvider().proxyName: held], menuBarProvider: menuBarProvider(choice: choice), updatedAt: now)
         guard status.needsWrite(after: savedStatus) else { return }
         do {
             try status.write()
@@ -1272,6 +1273,7 @@ extension PoolStore {
             resetApplying.insert(index)
             outcome = await service.redeem(grant, file: file)
             resetApplying.remove(index)
+            diagnostics.record("\(diagnosticLabel(provider: file.provider, name: file.name)) use reset: \(outcome.map { "\($0)" } ?? "none")")
         } else {
             outcome = nil
         }
