@@ -24,12 +24,13 @@ enum AccountFetch<Value> {
 struct AccountClient {
     private let session = Transport.session(timeout: 15, maxConnectionsPerHost: 1)
 
-    func fetchUsage(_ account: ProxyAccount) async -> AccountFetch<DatedLimits> {
+    /// The cache keeps only the limits; the resets wait for the next read.
+    func fetchUsage(_ account: ProxyAccount) async -> AccountFetch<(usage: DatedLimits, resets: LimitResets?)> {
         await fetch(account.provider.usageRequest(accessToken: account.accessToken)) { data in
             account.provider.parseUsage(data).map {
                 var reading = DatedLimits(limits: $0, date: .now)
                 reading.manualResets = ManualReset.parse(data)
-                return (reading, UsageLimit.encodeList($0))
+                return ((reading, LimitResets.parse(usageBody: data)), UsageLimit.encodeList($0))
             }
         }
     }

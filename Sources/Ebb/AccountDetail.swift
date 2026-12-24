@@ -48,6 +48,8 @@ struct AccountDetail: Identifiable, Equatable {
     var manualReading: DatedLimits?
     var fableWeekly: UsageLimit?
     var isWaitingForFable = false
+    /// Claude limit resets the login holds, from its latest usage read.
+    var limitResets: LimitResets?
 
     var showsFableWeekly: Bool { fableWeekly != nil || isWaitingForFable }
 

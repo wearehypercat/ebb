@@ -3,9 +3,14 @@ import Foundation
 /// Claude subscriptions, through the OAuth endpoints Claude Code itself uses.
 /// Reading usage or the profile spends no quota.
 public struct ClaudeProvider: Provider {
+    /// `cedar_ember=1` adds the login's limit resets; `skip_spend=1` leaves out spend figures, as Claude Code asks.
     private static let usageEndpoint = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1")!
     private static let profileEndpoint = URL(string: "https://api.anthropic.com/api/oauth/profile")!
     private static let signalPrefix = "anthropic-ratelimit-unified-"
+    /// The usage endpoint fills in limit resets only for a recent Claude Code client: any other
+    /// agent, or a 1.x version, gets `ineligible_reason: "surface"`. The trailing
+    /// name still says who's asking; the profile needs none of this.
+    static let userAgent = "claude-cli/2.1.354 (external, cli) Ebb"
 
     public init() {}
 
@@ -93,7 +98,7 @@ public struct ClaudeProvider: Provider {
 
     public func readUsageCall(_ body: Data) -> UsageCallReading? {
         parseUsage(body).map {
-            var reading = UsageCallReading(limits: $0, planName: nil)
+            var reading = UsageCallReading(limits: $0, planName: nil, limitResets: LimitResets.parse(usageBody: body))
             reading.manualResets = ManualReset.parse(body)
             return reading
         }
@@ -132,9 +137,7 @@ public struct ClaudeProvider: Provider {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
-        // The reset block is scoped to the CLI surface. Keep Ebb identified as the caller.
-        let agent = url == Self.usageEndpoint ? "claude-cli/2.1.354 (external, cli) Ebb" : "Ebb"
-        request.setValue(agent, forHTTPHeaderField: "User-Agent")
+        request.setValue(url == Self.usageEndpoint ? Self.userAgent : "Ebb", forHTTPHeaderField: "User-Agent")
         return request
     }
 }

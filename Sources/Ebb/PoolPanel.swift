@@ -108,7 +108,7 @@ struct PoolPanel: View {
             }
             ExpiringResetsNotice(details: store.state.details)
             if !store.state.details.isEmpty {
-                AccountsDisclosure(count: store.state.details.count, showsQuotas: !store.state.providers.isEmpty, isExpanded: showsAccounts, action: toggleAccounts)
+                AccountsDisclosure(count: store.state.details.count, showsQuotas: !store.state.providers.isEmpty, isExpanded: showsAccounts, limitResets: showsAccounts ? 0 : limitResetCount, action: toggleAccounts)
                     .padding(.top, 8)
                 if showsAccounts {
                     AccountsSection(
@@ -127,6 +127,11 @@ struct PoolPanel: View {
                 }
             }
         }
+    }
+
+    /// Limit resets held across every login.
+    private var limitResetCount: Int {
+        LimitResets.count(store.state.details.compactMap(\.limitResets), at: .now)
     }
 
     /// The height changes in one step, on purpose: the menu bar's window takes its size from this
@@ -646,6 +651,7 @@ private struct AccountsDisclosure: View {
     let count: Int
     let showsQuotas: Bool
     let isExpanded: Bool
+    let limitResets: Int
     let action: () -> Void
 
     @State private var isHovering = false
@@ -662,6 +668,9 @@ private struct AccountsDisclosure: View {
                 Spacer()
                 if showsQuotas && isExpanded {
                     Text("Quota left").font(.caption)
+                } else if limitResets > 0 {
+                    LimitResetMark(count: limitResets)
+                        .help(LimitResetText.count(limitResets))
                 }
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -679,7 +688,23 @@ private struct AccountsDisclosure: View {
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovering)
         .accessibilityLabel(isExpanded ? String(localized: "Hide accounts") : String(localized: "Show accounts"))
-        .accessibilityValue(count.formatted())
+        .accessibilityValue(limitResets > 0 ? "\(count.formatted()), \(LimitResetText.count(limitResets))" : count.formatted())
+    }
+}
+
+/// A reset arrow and a count: how many limit resets the logins hold, while the list is closed.
+private struct LimitResetMark: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.caption2.weight(.bold))
+            Text(verbatim: "\(count)")
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+        }
+        .accessibilityHidden(true)
     }
 }
 

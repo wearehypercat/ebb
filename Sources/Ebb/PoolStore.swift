@@ -104,6 +104,8 @@ final class PoolStore {
     @ObservationIgnored private var callReadings: [String: DatedLimits] = [:]
     /// Fable readings by the current proxy's auth index. A distant-past date means the disk cache had no fresh entry.
     @ObservationIgnored private var remoteFableReadings: [String: DatedLimits] = [:]
+    /// Claude limit resets from the latest usage read: by email when read directly, by auth file name through the proxy.
+    @ObservationIgnored private var limitResets: [String: DatedLimitResets] = [:]
     @ObservationIgnored private var callPlans: [String: String] = [:]
     @ObservationIgnored private var callStates: [String: FetchState] = [:]
     @ObservationIgnored private var callPlanStates: [String: FetchState] = [:]
@@ -130,6 +132,9 @@ final class PoolStore {
     @ObservationIgnored private var expiryNudge = UserDefaults.standard.data(forKey: PoolStore.expiryNudgeKey)
         .flatMap { try? JSONDecoder().decode(ExpiryNudge.self, from: $0) } ?? ExpiryNudge()
     private static let expiryNudgeKey = "expiryNudge"
+    @ObservationIgnored private var limitResetNudge = UserDefaults.standard.data(forKey: PoolStore.limitResetNudgeKey)
+        .flatMap { try? JSONDecoder().decode(LimitResetNudge.self, from: $0) } ?? LimitResetNudge()
+    private static let limitResetNudgeKey = "limitResetNudge"
     @ObservationIgnored private var membership = UserDefaults.standard.data(forKey: PoolStore.membershipKey)
         .flatMap { try? JSONDecoder().decode(MembershipTracker.self, from: $0) } ?? MembershipTracker()
     static let membershipKey = "poolMembership"
@@ -314,6 +319,7 @@ final class PoolStore {
         callReadings = [:]
         remoteFableReadings = [:]
         resetMessages.removeAll()
+        limitResets = [:]
         callPlans = [:]
         // A login of the same name on the other proxy starts with no evidence against its plan.
         inactiveStreaks = [:]
@@ -432,6 +438,7 @@ final class PoolStore {
     private func saveAlertTracker() {
         UserDefaults.standard.set(try? JSONEncoder().encode(alertTracker), forKey: Self.alertTrackerKey)
         UserDefaults.standard.set(try? JSONEncoder().encode(expiryNudge), forKey: Self.expiryNudgeKey)
+        UserDefaults.standard.set(try? JSONEncoder().encode(limitResetNudge), forKey: Self.limitResetNudgeKey)
         UserDefaults.standard.set(try? JSONEncoder().encode(membership), forKey: Self.membershipKey)
     }
 
@@ -656,7 +663,10 @@ final class PoolStore {
         diagnostics.record("\(diagnosticLabel(email: email)) usage: \(result.outcome.rawValue)")
         switch result {
         case let .success(reading, cacheData):
-            usageReadings[email] = reading
+            usageReadings[email] = reading.usage
+            limitResets[email] = DatedLimitResets(resets: reading.resets, readAt: .now)
+            // Closed is not "none": it means the server no longer takes the usage read for Claude Code's.
+            if reading.resets == nil { diagnostics.record("\(diagnosticLabel(email: email)) limit resets: closed") }
             usageStates[email]?.failures = 0
             usageStates[email]?.retryNotBefore = nil
             writtenCaches[email] = cacheData
@@ -724,6 +734,10 @@ final class PoolStore {
                         EbbPaths.writeCache(UsageLimit.encodeList(fable), to: EbbPaths.remoteFableCache(proxy: endpoint.baseURL, authIndex: index), date: date)
                     }
                 }
+            }
+            if kind == .usage, file.provider == ClaudeProvider().proxyName {
+                limitResets[name] = DatedLimitResets(resets: reading.limitResets, readAt: .now)
+                if reading.limitResets == nil { diagnostics.record("\(diagnosticLabel(provider: file.provider, name: name)) limit resets: closed") }
             }
             if let plan = reading.planName { callPlans[name] = plan }
             rejectedTokens.remove(name)
@@ -1068,6 +1082,7 @@ final class PoolStore {
         let uptime = TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
         var alerts: [PoolAlert] = []
         let nudgeBefore = expiryNudge
+        let resetNudgeBefore = limitResetNudge
         let membershipBefore = membership
         // Only with a fresh listing: while the proxy is down, who's in the pool can't be told.
         if proxyReadAt != nil { alerts += membership.alerts(rosters: rosters(counted: pools)) }
@@ -1081,10 +1096,19 @@ final class PoolStore {
                 totalWeight: summary.totalWeight.weekly, forecast: state.forecasts[provider]?.weekly, now: now
             )
         }
-        if expiryNudge != nudgeBefore || membership != membershipBefore { saveAlertTracker() }
+        let claude = ClaudeProvider().proxyName
+        alerts += limitResetNudge.alerts(pool: claude, title: ProviderDisplay.title(claude), resets: heldLimitResets(at: now), now: now)
+        if expiryNudge != nudgeBefore || limitResetNudge != resetNudgeBefore || membership != membershipBefore { saveAlertTracker() }
         guard !alerts.isEmpty else { return }
         saveAlertTracker()
         Task { await delivery.deliver(alerts) }
+    }
+
+    /// The resets of every enabled Claude login, however it was read.
+    private func heldLimitResets(at now: Date) -> [LimitResets] {
+        let direct = accounts.values.filter { !isDisabled($0) }.compactMap { limitResets[$0.email]?.current(at: now) }
+        let listed = listedFiles.filter { !$0.isDisabled && $0.provider == ClaudeProvider().proxyName }.compactMap { limitResets[$0.name]?.current(at: now) }
+        return direct + listed
     }
 
     /// Every pool's logins for the membership alerts: all of them, the counted ones by plan, and Ebb's retirements.
@@ -1147,7 +1171,8 @@ final class PoolStore {
                 } ?? false,
                 authIndex: proxyFiles[account.name]?.authIndex,
                 manualReading: usageReadings[account.email],
-                fableWeekly: usageReadings[account.email]?.limits.first(where: \.isFableWeekly)
+                fableWeekly: usageReadings[account.email]?.limits.first(where: \.isFableWeekly),
+                limitResets: limitResets[account.email]?.current(at: now)
             )
         }
         let userDisabled = disabledByUser.map { AccountDetail(email: $0.email, plan: plans[$0.email]?.value, status: .disabledByUser) }
@@ -1208,7 +1233,8 @@ final class PoolStore {
                 authIndex: file.authIndex,
                 manualReading: fable,
                 fableWeekly: fable?.limits.first,
-                isWaitingForFable: fable?.date == .distantPast && !rejectedTokens.contains(file.name)
+                isWaitingForFable: fable?.date == .distantPast && !rejectedTokens.contains(file.name),
+                limitResets: limitResets[file.name]?.current(at: now)
             )
         }
     }
@@ -1261,6 +1287,8 @@ extension PoolStore {
         }
         var fresh = DatedLimits(limits: limits, date: .now)
         fresh.manualResets = grants
+        // The alert and the closed list's count drop a reset as soon as it's spent.
+        limitResets[connection.isRemote ? file.name : row.email] = DatedLimitResets(resets: reading.limitResets, readAt: fresh.date)
         if connection.isRemote {
             callReadings[file.name] = fresh
             fresh.limits = limits.filter(\.isFableWeekly)
