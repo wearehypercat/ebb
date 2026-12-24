@@ -3,13 +3,15 @@ import Observation
 import Sparkle
 import UserNotifications
 
-/// Sparkle's updater, started only in an installed app bundle, so `swift run`, `--demo` and `--snapshot` never check.
+/// Sparkle's updater, started only in a released app bundle, so `swift run`, `--demo` and `--snapshot` never check.
 @MainActor
 @Observable
 final class Updater {
     static let shared = Updater()
 
     let isStarted: Bool
+    /// False in an app built from source: `build.sh` gives only a release a feed to follow.
+    let hasFeed: Bool
     /// False while a check or an update is under way.
     private(set) var canCheckForUpdates = false
     var checksAutomatically: Bool {
@@ -24,7 +26,9 @@ final class Updater {
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
     private init() {
-        isStarted = Bundle.main.bundleURL.pathExtension == "app"
+        let isApp = Bundle.main.bundleURL.pathExtension == "app"
+        hasFeed = !isApp || Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
+        isStarted = isApp && hasFeed
             && LaunchOptions.snapshotDirectory == nil && !LaunchOptions.isDemo
         controller = SPUStandardUpdaterController(startingUpdater: isStarted, updaterDelegate: nil, userDriverDelegate: userDriverDelegate)
         checksAutomatically = isStarted && controller.updater.automaticallyChecksForUpdates

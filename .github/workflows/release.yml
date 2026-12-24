@@ -19,7 +19,10 @@ jobs:
       - name: Test
         run: swift test
       - name: Build Ebb.app
-        run: EBB_VERSION="${GITHUB_REF_NAME#v}" ./build.sh --bundle dist
+        run: |
+          EBB_VERSION="${GITHUB_REF_NAME#v}" \
+          EBB_FEED_URL="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" \
+            ./build.sh --bundle dist
       - name: Write release notes
         env:
           GH_TOKEN: ${{ github.token }}

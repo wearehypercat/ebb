@@ -382,6 +382,8 @@
 	<string>A secret-key que você definiu em management no arquivo de configuração do CLIProxyAPI.</string>
 	<key>These providers report no usage windows, so they never count toward a pool.</key>
 	<string>Estes provedores não informam janelas de uso, então nunca contam para uma cota.</string>
+	<key>This copy was built from source, so it never updates itself.</key>
+	<string>Esta cópia foi compilada do código-fonte, então nunca se atualiza sozinha.</string>
 	<key>Unknown</key>
 	<string>Desconhecida</string>
 	<key>Updates</key>

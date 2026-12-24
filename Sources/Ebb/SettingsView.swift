@@ -133,19 +133,25 @@ private struct UpdatesSection: View {
 
     var body: some View {
         Section {
-            Toggle("Check for updates automatically", isOn: $updater.checksAutomatically)
-                .disabled(!updater.isStarted)
-            HStack {
-                Spacer()
-                Button("Check for Updates…") { updater.checkForUpdates() }
-                    .disabled(!updater.canCheckForUpdates)
+            if updater.hasFeed {
+                Toggle("Check for updates automatically", isOn: $updater.checksAutomatically)
+                    .disabled(!updater.isStarted)
+                HStack {
+                    Spacer()
+                    Button("Check for Updates…") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheckForUpdates)
+                }
+            } else {
+                Text("This copy was built from source, so it never updates itself.")
             }
         } header: {
             Text("Updates")
         } footer: {
-            Text("Once a day, Ebb asks GitHub whether a new release is out. The request names Ebb's version and nothing about your accounts.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if updater.hasFeed {
+                Text("Once a day, Ebb asks GitHub whether a new release is out. The request names Ebb's version and nothing about your accounts.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

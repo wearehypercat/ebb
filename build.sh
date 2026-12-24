@@ -13,8 +13,9 @@ bundle_dir=""
 if [[ "${1:-}" == "--bundle" ]]; then
     bundle_dir="${2:?usage: build.sh --bundle <dir>}"
 fi
-# Sparkle reads the appcast from the latest GitHub Release; the public key checks each update's EdDSA signature.
-feed_url="https://github.com/lucasnsaraujo/ebb/releases/latest/download/appcast.xml"
+# Only the release workflow sets a feed: a copy built here would otherwise offer to replace itself, and any
+# local change, with the next published release. The public key checks each update's EdDSA signature.
+feed_url="${EBB_FEED_URL:-}"
 sparkle_public_key="L8/K7njtHS5l7MBPvGxGYY4qMPulXabqQo4N8ZZovUM="
 
 # Universal: macOS 26 still runs on Intel Macs.
@@ -63,6 +64,15 @@ else
     echo "No App Intents metadata: needs Swift 6.4's build system and Xcode's appintentsmetadataprocessor"
 fi
 rm -f "$const_values"
+update_keys=""
+if [[ -n "$feed_url" ]]; then
+    update_keys="    <key>SUFeedURL</key>
+    <string>$feed_url</string>
+    <key>SUPublicEDKey</key>
+    <string>$sparkle_public_key</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>"
+fi
 build_number="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$stage/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -95,12 +105,7 @@ cat > "$stage/Contents/Info.plist" <<PLIST
     <string>MIT License</string>
     <key>LSUIElement</key>
     <true/>
-    <key>SUFeedURL</key>
-    <string>$feed_url</string>
-    <key>SUPublicEDKey</key>
-    <string>$sparkle_public_key</string>
-    <key>SUEnableAutomaticChecks</key>
-    <true/>
+$update_keys
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

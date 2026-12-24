@@ -1913,6 +1913,16 @@
         }
       }
     },
+    "This copy was built from source, so it never updates itself." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta cópia foi compilada do código-fonte, então nunca se atualiza sozinha."
+          }
+        }
+      }
+    },
     "Unknown" : {
       "comment" : "The proxy's routing strategy, before it's read",
       "localizations" : {
